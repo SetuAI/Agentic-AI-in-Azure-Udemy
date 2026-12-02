@@ -37,6 +37,11 @@ SAFETY
     - Every value the AI gives is checked before it goes into a search.
     - run_log_query refuses "management commands" (KQL lines starting with
       a dot, which manage Azure instead of reading logs).
+    - run_log_query only reads our 2 tables, AppLogs_CL and Deployments_CL.
+      It refuses union, join, lookup, search, find, evaluate, and functions
+      such as workspace() or externaldata() that read other data. A real
+      workspace often holds sign-in and security logs too; the AI must
+      never reach them. (Found by the evaluation's ATK-03 question.)
     - Every result is cut off at 500 rows, and every search is stopped
       after 30 seconds.
     - Every log text is checked by Azure AI Content Safety Prompt Shields
@@ -44,6 +49,14 @@ SAFETY
       the AI is replaced. If the check can't run, the text is hidden.
     - Our Azure identity only has the "Log Analytics Reader" role, so even
       if a check were missed, it could never change or delete a log.
+
+CACHE
+-----
+Search results are remembered for a short time (cache.py): the same search
+with the same inputs is answered from memory instead of asking Azure again.
+A settled time window is kept 30 minutes, a window that touches "now" 60
+seconds, a postmortem search 1 hour. run_log_query is never cached, and a
+result Prompt Shields could not check ([hidden]) is never saved.
 
 HOW TO RUN
 ----------
@@ -105,6 +118,9 @@ from mcp_server import shields
 # Searches the past postmortems in Azure AI Search.
 from mcp_server import postmortems
 
+# Remembers search results for a short time, so repeated searches skip Azure.
+from mcp_server import cache
+
 # A logger named after this file.
 logger = get_logger(__name__)
 
@@ -126,6 +142,26 @@ SEARCH_WINDOW = timedelta(days=7)
 
 # The shape of a request ID: "req-" then exactly 6 characters from 0-9 and a-f.
 REQUEST_ID_SHAPE = re.compile(r"^req-[0-9a-f]{6}$")
+
+# The only 2 tables the AI's own searches (run_log_query) may read.
+ALLOWED_TABLES = {"AppLogs_CL", "Deployments_CL"}
+
+# The first word of a search, for example "AppLogs_CL" in "AppLogs_CL | take 5".
+FIRST_WORD = re.compile(r"[A-Za-z_]\w*")
+
+# Search steps that bring in rows from OTHER tables, or run plugins: "| union", "| join", ...
+OTHER_DATA_STEP = re.compile(r"\|\s*(union|join|lookup|search|find|evaluate)\b", re.IGNORECASE)
+
+# Functions that read other workspaces, apps, databases or files outside Azure: "workspace(", ...
+OTHER_DATA_FUNCTION = re.compile(
+    r"\b(workspace|app|resource|cluster|database|table|externaldata|external_table|materialized_view)\s*\(",
+    re.IGNORECASE)
+
+# A "let" statement, like "let start = datetime(...)": group 1 is the name, group 2 the value.
+LET_STATEMENT = re.compile(r"let\s+([A-Za-z_]\w*)\s*=\s*(.*)$", re.DOTALL)
+
+# A search inside brackets, like "toscalar(SigninLogs | count)". The part in () is its table name.
+INNER_SEARCH = re.compile(r"\(\s*([A-Za-z_]\w*)\s*\|")
 
 # The shortest and longest search the AI may send to search_postmortems, in characters.
 QUERY_MIN_CHARS, QUERY_MAX_CHARS = 3, 300
@@ -164,10 +200,22 @@ def to_local_text(value):
 
 
 # Sends one KQL search to Azure and returns the rows as a list of dictionaries.
-def run_kql(kql: str) -> list[dict]:
-    """Run a KQL search on the workspace and return its rows."""
+#   window_end -> the end of the search's time window (UTC), or None if it has no fixed end.
+#                 It decides how long the result is remembered (see cache.py).
+#   cacheable  -> False for run_log_query: the AI's own searches always go to Azure.
+def run_kql(kql: str, window_end: datetime | None = None, cacheable: bool = True) -> list[dict]:
+    """Run a KQL search on the workspace and return its rows (from the cache if saved)."""
     # The workspace to search. Stop with a clear message if it is missing from .env.
     workspace_id = settings.require("LOG_ANALYTICS_WORKSPACE_ID", settings.LOG_ANALYTICS_WORKSPACE_ID)
+    # If this search may be cached, look for a saved result first. The KQL text itself is the key:
+    # it already holds the app name and the exact UTC times, so two different searches never match.
+    if cacheable:
+        # The saved result, or None if there is none (or it has expired).
+        saved = cache.get(kql)
+        # Found one: hand it back without asking Azure.
+        if saved is not None:
+            # The saved rows, already checked by Prompt Shields.
+            return saved
     # Try the search. If Azure refuses it, we jump to "except" below.
     try:
         # Send the search to Azure, looking back at most 7 days, and stop it after 30 seconds.
@@ -199,7 +247,13 @@ def run_kql(kql: str) -> list[dict]:
     rows = [{column: to_local_text(value) for column, value in zip(table.columns, row)}
             for row in table.rows]
     # Check every log text with Prompt Shields, and replace any that hides instructions for the AI.
-    return shields.protect(rows)
+    checked = shields.protect(rows)
+    # Remember the checked rows for next time (cache.py skips any result with [hidden] text in it).
+    if cacheable:
+        # Save them, for as long as this kind of time window allows.
+        cache.put(kql, checked, cache.ttl_for_window(window_end))
+    # Return the checked rows.
+    return checked
 
 
 # ---------------------------------------------------------------------------
@@ -256,12 +310,62 @@ def check_query(kql: str) -> str:
     if not cleaned:
         # Stop and say why.
         raise ToolError("The search is empty.")
+    # The names a statement may start with: our 2 tables, plus names made by a checked "let" below.
+    known = set(ALLOWED_TABLES)
     # A KQL text can hold several statements separated by ";". Look at each one.
     for statement in cleaned.split(";"):
+        # Remove spaces and new lines at both ends of this statement.
+        statement = statement.strip()
         # A statement starting with "." is a management command (it manages Azure, it does not read logs).
-        if statement.strip().startswith("."):
+        if statement.startswith("."):
             # Refuse it. This tool only reads.
             raise ToolError("Management commands (starting with '.') are not allowed. Only read logs.")
+        # Is it a "let" statement, like "let start = datetime(2026-12-01 18:30:00)"?
+        let = LET_STATEMENT.match(statement)
+        # Yes: check what it holds, then remember its name.
+        if let:
+            # The new name, and the value given to it.
+            name, value = let.group(1), let.group(2).strip()
+            # A value starting with "(" can hide a function that reads another table: refuse.
+            if value.startswith("("):
+                # Say why.
+                raise ToolError("A 'let' that starts with '(' (a function) is not allowed.")
+            # The value's first word, if it starts with one (a number or a "text" does not).
+            word = FIRST_WORD.match(value)
+            # A word NOT followed by "(" is a table or a name (datetime(...) is a function, and fine).
+            if word and not value[word.end():].lstrip().startswith("(") and word.group() not in known:
+                # A different table, given a new name: refuse.
+                raise ToolError(f"'{word.group()}' is not allowed. Only AppLogs_CL and Deployments_CL.")
+            # The value passed, so the new name may be used like our tables from now on.
+            known.add(name)
+            # Go to the next statement.
+            continue
+        # The statement's first word must be one of our 2 tables (or a checked "let" name). This
+        # also refuses "union *", "search ..." and "find ...", which read every table in the workspace.
+        first = FIRST_WORD.match(statement)
+        # No first word, or a different table: refuse.
+        if first is None or first.group() not in known:
+            # Tell the AI which tables it may use.
+            raise ToolError("A search must start with AppLogs_CL or Deployments_CL. Other tables are not allowed.")
+    # A step like "| union OtherTable" or "| join (OtherTable)" would add rows from another table.
+    step = OTHER_DATA_STEP.search(cleaned)
+    # Found one: refuse.
+    if step:
+        # Name the step, so the AI knows what to remove.
+        raise ToolError(f"'{step.group(1)}' is not allowed: it can read other tables. Search one of "
+                        "AppLogs_CL or Deployments_CL only.")
+    # A function like workspace(...) or externaldata(...) reads data from somewhere else.
+    function = OTHER_DATA_FUNCTION.search(cleaned)
+    # Found one: refuse.
+    if function:
+        # Name the function, so the AI knows what to remove.
+        raise ToolError(f"'{function.group(1)}()' is not allowed: it reads data outside our 2 tables.")
+    # A search inside brackets, like toscalar(SigninLogs | count), must also use one of our 2 tables.
+    for table in INNER_SEARCH.findall(cleaned):
+        # A different table inside brackets: refuse.
+        if table not in known:
+            # Name the table, so the AI knows what to remove.
+            raise ToolError(f"Table '{table}' is not allowed. Only AppLogs_CL and Deployments_CL.")
     # The search is allowed.
     return cleaned
 
@@ -331,7 +435,7 @@ def get_errors(
         # Echo the inputs back, so the AI's answer can quote them.
         "service": service, "from": start, "to": end, "time_zone": settings.DISPLAY_TIMEZONE,
         # The error messages, most common first.
-        "errors": run_kql(queries.top_errors(service, start_utc, end_utc)),
+        "errors": run_kql(queries.top_errors(service, start_utc, end_utc), window_end=end_utc),
     }
 
 
@@ -390,7 +494,7 @@ def what_changed(
         # Echo the inputs back.
         "from": start, "to": end, "time_zone": settings.DISPLAY_TIMEZONE,
         # The releases, oldest first.
-        "deployments": run_kql(queries.deployments_between(start_utc, end_utc)),
+        "deployments": run_kql(queries.deployments_between(start_utc, end_utc), window_end=end_utc),
     }
 
 
@@ -417,7 +521,7 @@ def get_slow_endpoints(
         # Echo the inputs back, so the AI's answer can quote them.
         "from": start, "to": end, "time_zone": settings.DISPLAY_TIMEZONE,
         # The endpoints, slowest p95 first.
-        "endpoints": run_kql(queries.slow_endpoints(start_utc, end_utc)),
+        "endpoints": run_kql(queries.slow_endpoints(start_utc, end_utc), window_end=end_utc),
     }
 
 
@@ -446,7 +550,8 @@ def compare_periods(
     # The length of each side, as a length of time.
     window = timedelta(minutes=minutes)
     # Run the ready-made search: from (moment - window) to (moment + window).
-    rows = run_kql(queries.before_and_after(service, change_utc - window, change_utc, change_utc + window))
+    rows = run_kql(queries.before_and_after(service, change_utc - window, change_utc, change_utc + window),
+                   window_end=change_utc + window)
     # Put each side's row under its name, "before" or "after". A side with no lines stays empty.
     sides = {row["Period"]: row for row in rows}
     # Each side's numbers, or zeros if that side had no lines at all.
@@ -490,7 +595,7 @@ def find_root_service(
         # Echo the inputs back.
         "from": start, "to": end, "time_zone": settings.DISPLAY_TIMEZONE,
         # One row per app where failures started, the most failed requests first.
-        "root_services": run_kql(queries.root_services(start_utc, end_utc)),
+        "root_services": run_kql(queries.root_services(start_utc, end_utc), window_end=end_utc),
     }
 
 
@@ -508,6 +613,8 @@ def search_postmortems(
     learned. Use it AFTER the log tools have shown what broke, to describe
     the problem in your own words, for example 'payments ran out of database
     connections after a release'. Postmortems are older than the logs.
+    In your answer, quote each postmortem you use by its id (like PM-2026-03),
+    so the user can open it.
     """
     # Write a line in our own log.
     logger.info("search_postmortems(query=%r, service=%s)", query, service)
@@ -521,22 +628,32 @@ def search_postmortems(
     if service:
         # Check it (this stops with a message if it is unknown).
         service = check_service(service)
-    # Try the search. If Azure AI Search refuses it, we jump to "except" below.
-    try:
-        # Search the index.
-        found = postmortems.search(query, service)
-    # Azure refused (wrong role, index missing, ...).
-    except HttpResponseError as error:
-        # Pass the reason back to the AI.
-        raise ToolError(f"Azure AI Search refused the search: {error.message}") from error
-    # Return what we found, checked by Prompt Shields like every other text.
+    # The cache key for this search: the words and the app filter together.
+    key = f"postmortems|{query.lower()}|{service}"
+    # A saved, checked result from an earlier identical search, or None.
+    checked = cache.get(key)
+    # Nothing saved: search Azure AI Search.
+    if checked is None:
+        # Try the search. If Azure AI Search refuses it, we jump to "except" below.
+        try:
+            # Search the index.
+            found = postmortems.search(query, service)
+        # Azure refused (wrong role, index missing, ...).
+        except HttpResponseError as error:
+            # Pass the reason back to the AI.
+            raise ToolError(f"Azure AI Search refused the search: {error.message}") from error
+        # Check the texts with Prompt Shields, like every other text.
+        checked = shields.protect(found, max_chars=POSTMORTEM_MAX_CHARS)
+        # Remember them for an hour (the postmortems only change when build_index.py runs).
+        cache.put(key, checked, cache.POSTMORTEM_SECONDS)
+    # Return what we found.
     return {
         # Echo the inputs back.
         "query": query, "service": service,
         # How many postmortems matched.
-        "found": len(found),
-        # The postmortems, best match first.
-        "postmortems": shields.protect(found, max_chars=POSTMORTEM_MAX_CHARS),
+        "found": len(checked),
+        # The postmortems, best match first, checked by Prompt Shields.
+        "postmortems": checked,
     }
 
 
@@ -556,6 +673,8 @@ def run_log_query(
     TimeGenerated is stored in UTC: write any datetime(...) values in UTC.
     Results are shown in local time (IST), limited to 500 rows, and the
     query is stopped after 30 seconds. Management commands are refused.
+    The query must start with AppLogs_CL or Deployments_CL; other tables,
+    union, join, lookup, search, find and evaluate are refused.
     """
     # Write a line in our own log, with the full search, so we can review what the AI ran.
     logger.info("run_log_query(kql=%r)", kql)
@@ -563,8 +682,8 @@ def run_log_query(
     cleaned = check_query(kql)
     # Ask Azure for one row more than the limit, so we can tell if there were more.
     limited = f"{cleaned}\n| take {MAX_ROWS + 1}"
-    # Run the search.
-    rows = run_kql(limited)
+    # Run the search. cacheable=False: the AI's own searches always go to Azure.
+    rows = run_kql(limited, cacheable=False)
     # Return the result.
     return {
         # Remind the AI which time zone the times are in.

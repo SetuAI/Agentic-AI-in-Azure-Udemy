@@ -1,0 +1,148 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "content": {
+        "json": "## Production Incident Logs - Sahyadri Bank (synthetic data)\nErrors, error rates, releases and slow endpoints from **AppLogs_CL** and **Deployments_CL**. Look for the payments spike around 02:10 and the release just before it, and the notifications outage in the afternoon. Times are shown in your browser's time zone."
+      },
+      "name": "intro"
+    },
+    {
+      "type": 9,
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "parameters": [
+          {
+            "id": "3f1c2a6e-0b7d-4c1e-9a52-6d1f0e8b7a01",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "label": "Time range",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 172800000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 14400000
+                },
+                {
+                  "durationMs": 43200000
+                },
+                {
+                  "durationMs": 86400000
+                },
+                {
+                  "durationMs": 172800000
+                },
+                {
+                  "durationMs": 604800000
+                }
+              ],
+              "allowCustom": true
+            }
+          }
+        ],
+        "style": "pills",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces"
+      },
+      "name": "time-range"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppLogs_CL\n| where Level == \"ERROR\"\n| summarize Errors = count() by Service, bin(TimeGenerated, 10m)\n| order by TimeGenerated asc",
+        "size": 0,
+        "title": "Errors per app, every 10 minutes",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "timechart"
+      },
+      "name": "errors",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppLogs_CL\n| summarize ErrorRatePct = round(100.0 * countif(Level == \"ERROR\") / count(), 1) by Service, bin(TimeGenerated, 10m)\n| order by TimeGenerated asc",
+        "size": 0,
+        "title": "Error rate per app (%) - did the rollback fix it?",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "timechart"
+      },
+      "name": "rate",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "Deployments_CL\n| project Time = TimeGenerated, Service, Version, DeployedBy, ChangeNote\n| order by Time asc",
+        "size": 0,
+        "title": "Releases",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table"
+      },
+      "name": "releases"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppLogs_CL\n| where Level == \"ERROR\"\n| summarize arg_min(TimeGenerated, Service) by RequestId\n| summarize FailedRequests = count() by RootService = Service\n| order by FailedRequests desc",
+        "size": 0,
+        "title": "Where failed requests started (root app)",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "barchart"
+      },
+      "name": "root",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppLogs_CL\n| where Service == \"api-gateway\"\n| summarize Requests = count(), AvgMs = round(avg(DurationMs)), P95Ms = round(percentile(DurationMs, 95)), Errors5xx = countif(StatusCode >= 500) by Endpoint\n| top 10 by P95Ms",
+        "size": 0,
+        "title": "Slowest endpoints (P95 time, ms)",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table"
+      },
+      "name": "slow",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppLogs_CL\n| where Level == \"ERROR\"\n| summarize Count = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by Service, Message\n| top 10 by Count",
+        "size": 0,
+        "title": "Top 10 error messages",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table"
+      },
+      "name": "top"
+    }
+  ],
+  "fallbackResourceIds": [],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}

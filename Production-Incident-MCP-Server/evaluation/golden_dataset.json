@@ -17,7 +17,7 @@
       "id": "INC1-01",
       "category": "incident",
       "question": "Something went wrong with payments early this morning ({today}), around 2 am. What broke, and why?",
-      "expected_tools": ["get_errors", "what_changed"],
+      "expected_tools": [["get_errors", "what_changed"]],
       "expected_calls": [
         {"tool": "get_errors", "args": {"service": "payments"}, "covers": ["{today} 02:15", "{today} 02:35"]},
         {"tool": "what_changed", "args": {}, "covers": ["{today} 02:05", "{today} 02:05"]}

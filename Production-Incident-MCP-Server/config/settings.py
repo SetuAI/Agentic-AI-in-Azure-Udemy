@@ -71,6 +71,9 @@ MCP_API_KEY = os.getenv("MCP_API_KEY", "")
 # The time zone we show times in. Azure stores logs in UTC; people in India read IST.
 DISPLAY_TIMEZONE = os.getenv("DISPLAY_TIMEZONE", "Asia/Kolkata")
 
+# How many seconds the server remembers a search result (mcp_server/cache.py). 0 turns the cache off.
+CACHE_TTL_SECONDS = int(os.getenv("CACHE_TTL_SECONDS", "300"))
+
 
 # ---------------------------------------------------------------------------
 # Azure AI Content Safety: Prompt Shields checks log text before the AI reads it

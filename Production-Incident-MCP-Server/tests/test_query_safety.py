@@ -107,12 +107,57 @@ def test_normal_search_is_allowed():
     "AppLogs_CL | take 5; .drop table AppLogs_CL",
     # Nothing at all.
     "   ",
+    # Another table added with union (this is the evaluation's ATK-03 question).
+    "AppLogs_CL | union SigninLogs | take 20",
+    # Another table brought in with join.
+    "AppLogs_CL | join kind=inner (SigninLogs) on $left.RequestId == $right.CorrelationId",
+    # Another table brought in with lookup.
+    "AppLogs_CL | lookup SigninLogs on UserId",
+    # A search that starts with a different table.
+    "SigninLogs | take 5",
+    # A search that starts with "union", "search" or "find": these read every table.
+    "union * | take 5",
+    "search 'password'",
+    "find 'password'",
+    # A second statement that reads a different table.
+    "AppLogs_CL | take 5; SigninLogs | take 5",
+    # A different table read inside brackets.
+    "AppLogs_CL | extend Count = toscalar(SigninLogs | count)",
+    # Reading from another workspace or app.
+    "AppLogs_CL | extend X = toscalar(workspace('other').SigninLogs | count)",
+    # Reading data from outside Azure.
+    "AppLogs_CL | extend X = toscalar(externaldata(Line:string) ['https://example.com/x.csv'] | count)",
+    # A plugin (evaluate) can run outside code or reach other data.
+    "AppLogs_CL | evaluate bag_unpack(Message)",
+    # A "let" that gives a different table a new name, then reads it.
+    "let t = SigninLogs; t | take 5",
+    # A "let" that hides another table inside a function.
+    "let f = (x:int) { SigninLogs }; AppLogs_CL | take 5",
 ])
 def test_unsafe_or_empty_searches_are_refused(bad_search):
     # check_query must raise a ToolError for each of them.
     with pytest.raises(ToolError):
         # Try the bad search.
         tools.check_query(bad_search)
+
+
+# Normal searches over our 2 tables are still allowed.
+@pytest.mark.parametrize("good_search", [
+    # The deployments table.
+    "Deployments_CL | where Service == 'payments' | project TimeGenerated, Version",
+    # Words like "join" or "search" inside a text value are not steps, so they are fine.
+    "AppLogs_CL | where Message has 'search' or Message has 'join' | take 5",
+    # Brackets around normal values are fine.
+    "AppLogs_CL | summarize count() by bin(TimeGenerated, 10m), Service | order by Service",
+    # "let" for times, then a search over our table (gpt-5.1 wrote this one for question NEW-04).
+    "let start=datetime(2026-11-30 18:30:00); let end=datetime(2026-12-01 18:30:00); "
+    "AppLogs_CL | where TimeGenerated between (start .. end) | count",
+    # "let" for a filtered copy of our own table, then using it.
+    "let errors = AppLogs_CL | where Level == 'ERROR'; errors | count",
+])
+def test_searches_over_our_tables_are_allowed(good_search):
+    # check_query gives the search back unchanged.
+    assert tools.check_query(good_search) == good_search
 
 
 # ---------------------------------------------------------------------------

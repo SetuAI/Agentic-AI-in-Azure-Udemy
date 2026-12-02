@@ -8,7 +8,6 @@ PURPOSE
 This file holds the 7 STEPS of our pipeline. In LangGraph, each step is
 called a NODE.
 
-WHAT IS A NODE?
 ---------------
 A node is a Python function with one fixed shape:
 

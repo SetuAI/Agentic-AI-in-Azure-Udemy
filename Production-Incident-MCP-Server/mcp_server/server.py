@@ -76,6 +76,8 @@ Use these tools to investigate incidents. A good order is:
 get_error_summary (where and when) -> find_root_service (which app really failed first)
 -> get_errors (what) -> what_changed (why: a release?) -> compare_periods (did the change or the
 rollback make it better or worse?) -> trace_request (one request's path).
+When you find an error spike, always call what_changed for that time, even when the user asks
+for a short answer: a release is the most common cause.
 For speed questions, use get_slow_endpoints. Once you know what broke, use search_postmortems
 to check whether it happened before and what fixed it. Use run_log_query only when no other tool fits.
 All tool inputs and outputs use local time (IST) unless a tool says otherwise.

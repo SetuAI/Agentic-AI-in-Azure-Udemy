@@ -1,6 +1,6 @@
 # Azure AI Search: setup for the Annual Report RAG project
 
-## What Azure AI Search does in this project
+### What Azure AI Search does in this project
 
 Azure AI Search holds **every chunk of the 4 annual reports**, ready to be searched. It is used at **both** stages:
 
@@ -129,7 +129,7 @@ Search service → **Settings** → **Keys** → **API access control**
 
 Choose **API keys** (or **Both**). Our code connects with a key. If it is set to "Role-based access control" only, every request fails with `403`.
 
-### Step 3 · Copy the endpoint and admin key into `.env`
+#### Step 3 · Copy the endpoint and admin key into `.env`
 
 - **Endpoint:** Search service → **Overview** → **Url**
 - **Key:** Search service → **Settings** → **Keys** → **Primary admin key** → copy
@@ -193,7 +193,7 @@ Two settings stored in the index:
 
 ---
 
-## The read-only key for the web app (later, in `webapps.md`)
+## The read-only key for the web app (later, in `hosting.md`)
 
 The web app only **searches**. It never creates or changes the index. So it gets a **query key**, which can search but cannot change or delete anything:
 
@@ -201,7 +201,7 @@ The web app only **searches**. It never creates or changes the index. So it gets
 az search query-key create --service-name annual-report-search-1 --resource-group annual-rg-1 -n web-app
 ```
 
-`webapps.md`, Step 15, puts a query key in the web app's settings. **Your laptop keeps the admin key**, because `run_ingestion.py` needs it.
+`hosting.md`, Step 9, does this and puts the query key in the web app's settings. **Your laptop keeps the admin key**, because `run_ingestion.py` needs it.
 
 | Who                                | Key                 | Can do                                  |
 | ---------------------------------- | ------------------- | --------------------------------------- |

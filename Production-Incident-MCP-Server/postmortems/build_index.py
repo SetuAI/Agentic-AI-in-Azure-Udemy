@@ -111,8 +111,8 @@ SECTIONS = {
 # Splits one postmortem file into the index's fields.
 def parse_postmortem(text: str) -> dict:
     """Return one postmortem as a dictionary of index fields."""
-    # The first line is "# PM-2026-03 · Title". Split it at the " · ".
-    first_line = text.splitlines()[0].removeprefix("# ")
+    # The first line is "# PM-2026-03 · Title". strip() first, so blank lines above it are skipped.
+    first_line = text.strip().splitlines()[0].removeprefix("# ")
     # The part before " · " is the id, the part after is the title.
     pm_id, title = first_line.split(" · ", 1)
     # Every "- Key: value" line, as {"Date": "2026-03-14", ...}.

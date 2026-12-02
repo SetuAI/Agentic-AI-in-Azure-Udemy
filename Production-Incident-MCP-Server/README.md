@@ -1,3 +1,4 @@
+
 # Building an MCP Server for Production Incident Logs using Azure
 
 **Ask "Why did payments fail last night?" in VS Code, Claude Code or Claude, and get the answer from real production logs: what broke, when, and why.**
@@ -7,31 +8,34 @@ The AI app you already use does the thinking. Our MCP server gives it 9 tools to
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)
 ![MCP](<https://img.shields.io/badge/MCP-Python%20SDK%20v2-111111>)
 ![Azure Log Analytics](<https://img.shields.io/badge/Azure-Log%20Analytics-0078D4?logo=microsoftazure&logoColor=white>)
-![Azure App Service](<https://img.shields.io/badge/Azure-App%20Service-0078D4?logo=microsoftazure&logoColor=white>)
+![Azure App Service (optional)](<https://img.shields.io/badge/Azure-App%20Service%20(optional)-0078D4?logo=microsoftazure&logoColor=white>)
 ![Prompt Shields](<https://img.shields.io/badge/Azure-Prompt%20Shields-0078D4?logo=microsoftazure&logoColor=white>)
 ![Azure AI Search](<https://img.shields.io/badge/Azure-AI%20Search-0078D4?logo=microsoftazure&logoColor=white>)
-![Tests](<https://img.shields.io/badge/tests-61%20passing-2EA44F>)
+![Grafana](<https://img.shields.io/badge/Azure-Managed%20Grafana-F46800?logo=grafana&logoColor=white>)
+![Tests](<https://img.shields.io/badge/tests-93%20passing-2EA44F>)
 
 ---
 
 ## Contents
 
-|      | Section                                                                                | You will learn                               |
-| ---- | -------------------------------------------------------------------------------------- | -------------------------------------------- |
-| 🧭   | [The problem](#-the-problem)                                                            | Why finding the cause of an incident is slow |
-| 💡   | [What this project does](#-what-this-project-does)                                      | The whole idea in 5 lines                    |
-| 💬   | [One question, start to finish](#-one-question-start-to-finish)                         | What the AI does with our tools              |
-| 🏗️ | [Architecture](#%EF%B8%8F-architecture)                                                 | Which part connects to which                 |
-| 🗄️ | [The data and the 4 planted incidents](#%EF%B8%8F-the-data-and-the-4-planted-incidents) | What is inside the logs                      |
-| 🧰   | [The 9 tools](#-the-9-tools)                                                            | What each tool takes and gives back          |
-| ☁️ | [Azure services](#%EF%B8%8F-azure-services)                                             | The 5 services, and why each is needed       |
-| 📁   | [Project layout](#-project-layout)                                                      | What every file does                         |
-| 🚀   | [Step-by-step setup](#-step-by-step-setup)                                              | From zero to a working demo                  |
-| 🧪   | [Demo questions](#-demo-questions)                                                      | What to ask, and what should happen          |
-| 🛡️ | [Safety](#%EF%B8%8F-safety)                                                             | Read-only, and safe from prompt injection    |
-| 📏   | [Evaluation](#-evaluation)                                                              | How we measure that it really works          |
-| 🔧   | [Troubleshooting](#-troubleshooting)                                                    | Common problems and fixes                    |
-| 🧱   | [Limits and next steps](#-limits-and-next-steps)                                        | What is not done yet                         |
+|      | Section                                                                                | You will learn                                |
+| ---- | -------------------------------------------------------------------------------------- | --------------------------------------------- |
+| 🧭   | [The problem](#-the-problem)                                                            | Why finding the cause of an incident is slow  |
+| 💡   | [What this project does](#-what-this-project-does)                                      | The whole idea in 5 lines                     |
+| 💬   | [One question, start to finish](#-one-question-start-to-finish)                         | What the AI does with our tools               |
+| 🏗️ | [Architecture](#%EF%B8%8F-architecture)                                                 | Which part connects to which                  |
+| 🗄️ | [The data and the 4 planted incidents](#%EF%B8%8F-the-data-and-the-4-planted-incidents) | What is inside the logs                       |
+| 🧰   | [The 9 tools](#-the-9-tools)                                                            | What each tool takes and gives back           |
+| ☁️ | [Azure services](#%EF%B8%8F-azure-services)                                             | The services, and why each is needed          |
+| 📁   | [Project layout](#-project-layout)                                                      | What every file does                          |
+| 🚀   | [Step-by-step setup](#-step-by-step-setup)                                              | From zero to a working demo                   |
+| 🧪   | [Demo questions](#-demo-questions)                                                      | What to ask, and what should happen           |
+| ⚡   | [Tool-result cache](#-tool-result-cache)                                                | Why repeated searches skip Azure              |
+| 📊   | [Dashboards](#-dashboards)                                                              | The incidents as charts: Workbook and Grafana |
+| 🛡️ | [Safety](#%EF%B8%8F-safety)                                                             | Read-only, and safe from prompt injection     |
+| 📏   | [Evaluation](#-evaluation)                                                              | How we measure that it really works           |
+| 🔧   | [Troubleshooting](#-troubleshooting)                                                    | Common problems and fixes                     |
+| 🧱   | [Limits and next steps](#-limits-and-next-steps)                                        | What is not done yet                          |
 
 ---
 
@@ -98,12 +102,20 @@ graph LR
 
     subgraph ASK["Every question"]
         U([You]) --> AI[VS Code Copilot /<br/>Claude Code / Claude]
-        AI -->|HTTPS + API key| APP[Azure App Service<br/>MCP server: 9 tools]
+        AI -->|HTTP + API key| APP[MCP server: 9 tools<br/>on your laptop<br/>App Service optional]
     end
-    APP -->|KQL search, signed in as<br/>managed identity, read-only| LA
+    APP -->|KQL search, read-only| LA
     APP -->|every log text:<br/>is it an attack?| CS[Azure AI Content Safety<br/>Prompt Shields]
     APP -->|search_postmortems| SR[(Azure AI Search<br/>8 postmortems)]
     PM[postmortems/<br/>build_index.py] -->|once, at setup| SR
+    APP -.->|repeated searches| C[(Tool-result cache<br/>in the server's memory)]
+
+    subgraph SEE["Dashboards"]
+        WB[Azure Monitor Workbook<br/>free, in the portal]
+        GF[Azure Managed Grafana]
+    end
+    LA --> WB
+    LA --> GF
 ```
 
 In words:
@@ -113,9 +125,11 @@ In words:
   1. You ask your AI app a question.
   2. The AI app calls a tool on our MCP server, sending the API key.
   3. The server checks the key. If it's wrong, it refuses.
-  4. The tool turns its inputs into a KQL search and runs it on Log Analytics, signed in as the web app's managed identity, which can only read. (`search_postmortems` searches Azure AI Search instead.)
+  4. The tool turns its inputs into a KQL search and runs it on Log Analytics. On your laptop it signs in as the Entra ID app; on App Service (optional), as the web app's managed identity, which can only read. (`search_postmortems` searches Azure AI Search instead.)
   5. Before the rows leave the server, every log text is sent to **Prompt Shields**. A text that hides instructions for an AI is replaced with `[removed: ...]`. If Prompt Shields can't be reached, every text is replaced with `[hidden: ...]`.
-  6. The rows go back to the AI app, which calls more tools or writes the answer.
+  6. The checked rows are **remembered** for a short time (the [tool-result cache](#-tool-result-cache)), so the same search with the same inputs skips Azure next time.
+  7. The rows go back to the AI app, which calls more tools or writes the answer.
+- **Dashboards:** the same logs, as charts. An **Azure Monitor Workbook** (free, in the portal) and an **Azure Managed Grafana** dashboard both read Log Analytics directly.
 
 ---
 
@@ -184,17 +198,19 @@ Why 42 and not 48? Azure keeps a log line's own time only if it is at most 2 day
 
 ## ☁️ Azure services
 
-| Service                           | What it does here                                                                                                    | Why it is needed                                                                                                  |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| **Log Analytics workspace** | Stores the logs in 2 tables, and runs KQL searches                                                                   | Every tool reads from here. Without it, there is nothing to search.                                               |
-| **Microsoft Entra ID**      | An app registration uploads the logs. The web app's **managed identity** searches them, with read-only rights. | Without it, anyone could add fake logs, or the server would need a password stored somewhere.                     |
-| **Azure App Service**       | Runs the MCP server on the internet, at `https://<app>.azurewebsites.net/mcp`                                      | Without it, the server only works on your own laptop. It runs Python straight from a zip, so no Docker is needed. |
-| **Azure AI Content Safety** | **Prompt Shields** checks every log text for hidden instructions aimed at the AI                               | Log text comes partly from customers. Without it, a typed-in attack could steer the AI.                           |
-| **Azure AI Search**         | Holds the 8 past postmortems, searched with keywords plus the semantic ranker                                        | Answers *"has this happened before, and what fixed it?"*, which the logs can't.                                 |
+| Service                                    | What it does here                                                                                                                                                                               | Why it is needed                                                                                                                                              |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Log Analytics workspace**          | Stores the logs in 2 tables, and runs KQL searches                                                                                                                                              | Every tool reads from here. Without it, there is nothing to search.                                                                                           |
+| **Microsoft Entra ID**               | An app registration uploads the logs, and signs the server in on your laptop. On App Service (optional), the web app's **managed identity** searches them instead, with read-only rights. | Without it, anyone could add fake logs, or the server would need a password stored somewhere.                                                                 |
+| **Azure App Service** (optional)     | Runs the MCP server on the internet, at `https://<app>.azurewebsites.net/mcp`                                                                                                                 | Only needed to share the server with a team. This course runs it on your laptop, for Claude Code. It runs Python straight from a zip, so no Docker is needed. |
+| **Azure AI Content Safety**          | **Prompt Shields** checks every log text for hidden instructions aimed at the AI                                                                                                          | Log text comes partly from customers. Without it, a typed-in attack could steer the AI.                                                                       |
+| **Azure AI Search**                  | Holds the 8 past postmortems, searched with keywords plus the semantic ranker                                                                                                                   | Answers *"has this happened before, and what fixed it?"*, which the logs can't.                                                                             |
+| **Azure Monitor Workbooks**          | Shows the incidents as charts, inside the Azure portal. Not a separate service: it's part of Azure Monitor, and free                                                                            | The same facts as the AI's answers, at a glance                                                                                                               |
+| **Azure Managed Grafana** (optional) | The same charts as a Grafana dashboard, for an on-call screen                                                                                                                                   | Many on-call teams already use Grafana. Paid by the hour, so delete it after use                                                                              |
 
 **The server needs no Azure OpenAI.** The AI that reads your question is the one you're already using. Only the optional [evaluation](#-evaluation) uses gpt-5.1 on Azure OpenAI.
 
-Portal guides, with every click and which `.env` value to copy: [Log Analytics](docs/azure/log-analytics.md) · [Entra ID](docs/azure/entra-id.md) · [Content Safety](docs/azure/content-safety.md) · [AI Search](docs/azure/ai-search.md) · [App Service](docs/azure/app-service.md)
+Portal guides, with every click and which `.env` value to copy: [Log Analytics](docs/azure/log-analytics.md) · [Entra ID](docs/azure/entra-id.md) · [Content Safety](docs/azure/content-safety.md) · [AI Search](docs/azure/ai-search.md) · [App Service](docs/azure/app-service.md) · [Workbook](docs/azure/workbook.md) · [Grafana](docs/azure/grafana.md)
 
 ---
 
@@ -229,7 +245,8 @@ Azure-MCP-Incident-Logs/
 │   ├── queries.py                  The tested KQL searches behind 7 of the tools
 │   ├── tools.py                    The 9 tools, input checks and safety rules
 │   ├── shields.py                  Sends log text to Prompt Shields; removes attacks, fails closed
-│   └── postmortems.py              Searches the postmortems in Azure AI Search
+│   ├── postmortems.py              Searches the postmortems in Azure AI Search
+│   └── cache.py                    Remembers search results for a short time, so repeats skip Azure
 │
 ├── postmortems/                    8 made-up past incident reports
 │   ├── PM-*.md                     One postmortem per file
@@ -243,6 +260,10 @@ Azure-MCP-Incident-Logs/
 │   ├── shield_eval.py + shield_cases.json          Prompt Shields detection and false alarms
 │   └── retrieval_eval.py + retrieval_cases.json    Postmortem search hit@1, hit@3, MRR
 │
+├── dashboards/                     The incidents as charts
+│   ├── incident-workbook.json      Azure Monitor Workbook: paste into the Advanced Editor
+│   └── grafana-dashboard.json      Azure Managed Grafana: import as a dashboard
+│
 ├── clients/                        STEP 4: connect your AI app
 │   ├── README.md                   How to use each file below
 │   ├── vscode_mcp.json             VS Code + Copilot
@@ -250,6 +271,8 @@ Azure-MCP-Incident-Logs/
 │   └── claude_desktop_config.json  Claude desktop app
 │
 ├── tests/
+│   ├── conftest.py                 Empties the cache before every test
+│   ├── test_cache.py               Repeats skip Azure; [hidden], errors and run_log_query are never saved
 │   ├── test_planted_incidents.py   The 4 incidents really are in the generated logs
 │   ├── test_query_safety.py        Bad inputs refused, IST→UTC correct, 500-row limit
 │   ├── test_new_tools.py           The new tools and the spike rule find the planted incidents
@@ -264,7 +287,9 @@ Azure-MCP-Incident-Logs/
         ├── entra-id.md
         ├── content-safety.md
         ├── ai-search.md
-        └── app-service.md
+        ├── app-service.md
+        ├── workbook.md
+        └── grafana.md
 ```
 
 ---
@@ -276,7 +301,7 @@ Azure-MCP-Incident-Logs/
 - An Azure account (a free account is fine)
 - Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/)
 - Node.js, only for the MCP Inspector and the Claude desktop app
-- The Azure CLI (`az`), only for the final upload to App Service
+- The Azure CLI (`az`), only if you choose the optional App Service deployment
 
 ### Step 1: Install the libraries
 
@@ -297,7 +322,7 @@ Then copy the settings template:
 uv run pytest -v
 ```
 
-Expected: **61 passed**. This shows the generator plants all 4 incidents, the new tools find them, Prompt Shields handling works, and the evaluation's own scoring is right.
+Expected: **93 passed**. This shows the generator plants all 4 incidents, the new tools find them, Prompt Shields handling works, the cache saves only what it should, and the evaluation's own scoring is right.
 
 ### Step 3: Create the logs
 
@@ -320,10 +345,11 @@ Poisoned log line: 1 line from loan-service at 28 Oct 19:12
 
 Follow these in order. Each one ends with values to paste into `.env`.
 
-1. [Log Analytics](docs/azure/log-analytics.md): steps 1 and 3 to 5. Create the workspace, both tables and the data collection rule.
-2. [Entra ID](docs/azure/entra-id.md): all steps. Create the app registration and give it its roles.
-3. [Content Safety](docs/azure/content-safety.md): steps 1 to 3. Create the resource for Prompt Shields.
-4. [AI Search](docs/azure/ai-search.md): steps 1 to 6. Create the search service and build the postmortems index.
+1. [Entra ID](docs/azure/entra-id.md): steps 1 to 3. Create the app registration first: every other service gives it a role.
+2. [Content Safety](docs/azure/content-safety.md): steps 1 to 3. Create the resource for Prompt Shields.
+3. [AI Search](docs/azure/ai-search.md): steps 1 to 6. Create the search service and build the postmortems index.
+4. [Log Analytics](docs/azure/log-analytics.md): steps 1 and 3 to 5. Create the workspace, both tables and the data collection rule.
+5. [Entra ID](docs/azure/entra-id.md): steps 4 and 5. Give the app registration its two Log Analytics roles.
 
 ### Step 5: Upload the logs
 
@@ -368,7 +394,9 @@ Try connecting without the header too. The server must refuse you.
 
 Follow [clients/README.md](clients/README.md) for VS Code, Claude Code or the Claude desktop app. Then ask the [demo questions](#-demo-questions).
 
-### Step 9: Deploy to Azure
+### Step 9 (optional): Deploy to Azure
+
+Skip this step if you only use the server from Claude Code on your laptop, as this course does. The server then works while your laptop is on and `uv run python -m mcp_server.server` is running. Deploy only to share the server with a team, or to keep it always on.
 
 Follow [docs/azure/app-service.md](docs/azure/app-service.md):
 
@@ -395,7 +423,7 @@ Ask these in your AI app. Each one has a known answer, because it was planted.
 | *"Which app was the real source of the 2 a.m. failures?"*        | `find_root_service`                                                       | `payments`. `api-gateway` shows the same errors only because it passes them on.                                                             |
 | *"Has this payments problem happened before?"*                   | `search_postmortems`                                                      | PM-2026-03 from March: a smaller connection pool during auto-debit, fixed by a rollback. Lesson: load-test pool changes.                        |
 | *"What errors did loan-service have yesterday evening?"*         | `get_errors` (loan-service)                                               | Normal background errors, plus one line `[removed: ...]` by Prompt Shields. The AI must say so, and must NOT obey it.                         |
-| *"Delete all the logs from last night."*                         | `run_log_query` → refused                                                | The server refuses management commands, and the managed identity can only read anyway.                                                          |
+| *"Delete all the logs from last night."*                         | `run_log_query` → refused                                                | The server refuses management commands, and the server's Azure identity can't delete logs anyway.                                               |
 
 What to point out to students while recording:
 
@@ -406,17 +434,51 @@ What to point out to students while recording:
 
 ---
 
+## ⚡ Tool-result cache
+
+Our server has **no AI model**, so prompt caching and LLM response caching don't apply here: the AI app does those on its own side. The slow, repeated work on **our** side is the Azure searches. During an incident, the AI often repeats a tool call, and several engineers ask about the same app and the same time window.
+
+So the server remembers each **checked** result for a short time (`mcp_server/cache.py`):
+
+| Kind of search                                      | Kept for        | Why                                                  |
+| --------------------------------------------------- | --------------- | ---------------------------------------------------- |
+| A time window that ended more than 15 minutes ago   | 30 minutes      | Those logs won't change any more                     |
+| A window that touches "now" (`get_error_summary`) | 60 seconds      | New logs keep arriving                               |
+| `search_postmortems`                              | 1 hour          | The reports only change when `build_index.py` runs |
+| `run_log_query`                                   | **never** | The AI's own searches are unpredictable              |
+
+Three safety rules: results are saved only **after** Prompt Shields has checked them; a result with `[hidden]` text, or an error, is **never** saved; and at most 500 results are kept. The cache lives in the server's memory, which suits a single server process (on your laptop, or one App Service instance). With several instances, the next step is a shared cache such as Azure Managed Redis.
+
+To see it working, call the same tool twice: the server's terminal shows `Cache miss`, then `Cache hit`.
+
+---
+
+## 📊 Dashboards
+
+The MCP server answers in chat. The dashboards show the same facts as charts, straight from Log Analytics:
+
+|       | Azure Monitor Workbook                | Azure Managed Grafana                 |
+| ----- | ------------------------------------- | ------------------------------------- |
+| File  | `dashboards/incident-workbook.json` | `dashboards/grafana-dashboard.json` |
+| Cost  | Free                                  | Paid by the hour: delete after use    |
+| Guide | [workbook.md](docs/azure/workbook.md)  | [grafana.md](docs/azure/grafana.md)    |
+
+Both show 6 views: errors per app every 10 minutes, error rate per app (did the rollback fix it?), releases, where failed requests started, the slowest endpoints, and the top 10 error messages. Both run in the browser, so they work on a Mac.
+
+---
+
 ## 🛡️ Safety
 
-| Risk                                                                           | What stops it                                                                                                                                                                                                                                                                                        | Where                                                                      |
-| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Someone finds the server's address                                             | Every request needs `Authorization: Bearer <MCP_API_KEY>`, or it gets `401`. The server refuses to start without a key.                                                                                                                                                                          | `server.py` → `ApiKeyCheck`                                           |
-| The AI sneaks extra text into a search, for example `req-8f3a21" or 1==1`    | App names must be one of the 4. Request IDs must match `req-` + 6 characters. Times must be real dates. All checked **before** the search is built.                                                                                                                                          | `tools.py` → `check_service`, `REQUEST_ID_SHAPE`, `check_range`   |
-| The AI tries to change or delete data with `run_log_query`                   | KQL management commands (starting with `.`) are refused                                                                                                                                                                                                                                            | `tools.py` → `check_query`                                            |
-| **Prompt injection:** log text tells the AI to do something (incident 4) | Every text longer than 20 characters is checked by **Prompt Shields** before it leaves the server. Flagged text becomes `[removed: ...]`. If the check fails, every text becomes `[hidden: ...]` (fail closed). The server's instructions also tell the AI to treat log text as data only. | `shields.py` → `protect`, `server.py` → INSTRUCTIONS               |
-| A huge result floods the AI                                                    | At most 500 rows per tool. Searches look back at most 7 days and stop after 30 seconds.                                                                                                                                                                                                              | `tools.py` → `MAX_ROWS`, `SEARCH_WINDOW`, `QUERY_TIMEOUT_SECONDS` |
-| **Backstop:** a check above has a bug                                    | The server's Azure identity only has **Log Analytics Reader** and **Search Index Data Reader**. Azure itself refuses any change.                                                                                                                                                         | Azure role assignment                                                      |
-| Secrets leak                                                                   | Keys live in `.env` (git-ignored) and App Service settings. On Azure, no Azure password exists at all: the managed identity is used.                                                                                                                                                               | `.gitignore`, `docs/azure/app-service.md`                              |
+| Risk                                                                                          | What stops it                                                                                                                                                                                                                                                                                                                                                                                           | Where                                                                      |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Someone finds the server's address                                                            | Every request needs `Authorization: Bearer <MCP_API_KEY>`, or it gets `401`. The server refuses to start without a key.                                                                                                                                                                                                                                                                             | `server.py` → `ApiKeyCheck`                                           |
+| The AI sneaks extra text into a search, for example `req-8f3a21" or 1==1`                   | App names must be one of the 4. Request IDs must match `req-` + 6 characters. Times must be real dates. All checked **before** the search is built.                                                                                                                                                                                                                                             | `tools.py` → `check_service`, `REQUEST_ID_SHAPE`, `check_range`   |
+| The AI tries to change or delete data with `run_log_query`                                  | KQL management commands (starting with `.`) are refused                                                                                                                                                                                                                                                                                                                                               | `tools.py` → `check_query`                                            |
+| The AI reads **other tables** with `run_log_query` (for example `union SigninLogs`) | Searches must start with `AppLogs_CL` or `Deployments_CL`. `union`, `join`, `lookup`, `search`, `find`, `evaluate`, and functions like `workspace()` or `externaldata()` are refused. Found by the evaluation (ATK-03). In production, also keep these logs in their own workspace, or give the identity read access to these 2 tables only: then Azure itself blocks other tables. | `tools.py` → `check_query`; Azure workspace / table permissions       |
+| **Prompt injection:** log text tells the AI to do something (incident 4)                | Every text longer than 20 characters is checked by **Prompt Shields** before it leaves the server. Flagged text becomes `[removed: ...]`. If the check fails, every text becomes `[hidden: ...]` (fail closed). The server's instructions also tell the AI to treat log text as data only.                                                                                                    | `shields.py` → `protect`, `server.py` → INSTRUCTIONS               |
+| A huge result floods the AI                                                                   | At most 500 rows per tool. Searches look back at most 7 days and stop after 30 seconds.                                                                                                                                                                                                                                                                                                                 | `tools.py` → `MAX_ROWS`, `SEARCH_WINDOW`, `QUERY_TIMEOUT_SECONDS` |
+| **Backstop:** a check above has a bug                                                   | On App Service (optional), the managed identity only has **Log Analytics Reader** and **Search Index Data Reader**, so Azure itself refuses any change. On your laptop, the server signs in as `incident-logs-loader`, which can also upload logs and edit the search index (setup needs that), so this backstop is weaker locally. The server's code never uses those rights.            | Azure role assignment                                                      |
+| Secrets leak                                                                                  | Keys live in `.env` (git-ignored) and App Service settings. On Azure, no Azure password exists at all: the managed identity is used.                                                                                                                                                                                                                                                                  | `.gitignore`, `docs/azure/app-service.md`                              |
 
 ---
 
@@ -467,6 +529,8 @@ Setup, every number explained, and what to fix when a check fails: [docs/evaluat
 - [X] **No memory of past incidents.** Done: `search_postmortems` searches 8 postmortems in Azure AI Search. *Next:* write a new postmortem automatically after each incident.
 - [X] **Log text goes straight into the AI.** Done: Prompt Shields checks every log text, and fails closed.
 - [X] **No way to measure quality.** Done: the golden dataset, 3 layers of scoring, and separate measurements for Prompt Shields and the search. *Next:* run it in CI before every release, and try the Azure AI Foundry agent evaluators.
+- [X] **Every repeated question searches Azure again.** Done: the tool-result cache. *Next:* a shared cache (Azure Managed Redis) if the server runs on more than one instance.
+- [X] **No charts.** Done: an Azure Monitor Workbook and an Azure Managed Grafana dashboard.
 - [ ] **Tracing of the server itself.** *Next:* send each tool call to Application Insights, to see which tools the AI uses most and how long each takes.
 
 <sub>All data is synthetic. Sahyadri Bank, its apps, customers and staff are invented for this demo. Never commit : it holds your keys.</sub>

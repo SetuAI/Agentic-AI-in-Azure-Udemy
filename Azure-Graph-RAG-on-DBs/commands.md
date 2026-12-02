@@ -3,6 +3,7 @@
 Every command for this project, in the order you run them, from installing the tools to running the app on Azure. Each section says when you need it. Section 13 lists what to re-run after each kind of change.
 
 ## Contents
+
 0. [Before you start](#0-before-you-start)
 1. [Install the tools (once per computer)](#1-install-the-tools-once-per-computer)
 2. [Get the project and install its libraries](#2-get-the-project-and-install-its-libraries)
@@ -27,22 +28,24 @@ Every command for this project, in the order you run them, from installing the t
 ## 0. Before you start
 
 **Where to run commands.** Run everything in a terminal **from the project folder**, unless a section says otherwise:
+
 ```bash
 cd Agentic-AI-in-Azure-Udemy/Azure-Graph-RAG-on-DBs    # the project folder
 ```
 
 **Names used in this file.** These are the names from this project's own setup. Replace them with yours.
 
-| Placeholder in this file | This project's value |
-|---|---|
-| Resource group | `fundgraph-rg-1` |
-| Postgres server | `fundgraphdbexample1` (Central India) |
-| Azure OpenAI resource | `graph-rag-001-resource` |
-| Content Safety resource | `fundgraphprojexample` |
-| Web app | `fundgraph-app` |
-| App Service plan | `fundgraph-plan` |
+| Placeholder in this file | This project's value                    |
+| ------------------------ | --------------------------------------- |
+| Resource group           | `fundgraph-rg-1`                      |
+| Postgres server          | `fundgraphdbexample1` (Central India) |
+| Azure OpenAI resource    | `graph-rag-001-resource`              |
+| Content Safety resource  | `fundgraphprojexample`                |
+| Web app                  | `fundgraph-app`                       |
+| App Service plan         | `fundgraph-plan`                      |
 
 **How to read the commands:**
+
 - `uv run <command>` runs the command inside the project's own Python environment. You don't need to activate anything first.
 - Lines starting with `#` are comments. You don't type them.
 - A `\` at the end of a line means the command continues on the next line.
@@ -71,6 +74,7 @@ brew install git
 ```
 
 Check they work:
+
 ```bash
 uv --version
 az --version
@@ -96,6 +100,7 @@ deactivate              # to leave it again
 ```
 
 **Libraries, later on:**
+
 ```bash
 uv add <package>             # add a library (updates pyproject.toml and uv.lock)
 uv add --dev <package>       # add a development-only library
@@ -113,6 +118,7 @@ uv run python --version      # the Python version the project uses
 You can do this **in the portal**, following `docs/azure/` (one guide per service), or **from the terminal** with the commands below. Both give the same result.
 
 ### 3.1 Sign in to Azure
+
 ```bash
 az login                                         # opens a browser to sign in
 az account list -o table                         # your subscriptions
@@ -121,11 +127,13 @@ az account show -o table                         # check which one is active
 ```
 
 ### 3.2 Resource group
+
 ```bash
 az group create --name fundgraph-rg-1 --location centralindia
 ```
 
 ### 3.3 Azure Database for PostgreSQL
+
 ```bash
 # Your public IP, for the firewall
 MYIP=$(curl -s https://api.ipify.org); echo $MYIP
@@ -152,9 +160,11 @@ az postgres flexible-server parameter show -g fundgraph-rg-1 -s fundgraphdbexamp
 az postgres flexible-server parameter show -g fundgraph-rg-1 -s fundgraphdbexample1 --name shared_preload_libraries --query value -o tsv
 az postgres flexible-server show -g fundgraph-rg-1 -n fundgraphdbexample1 --query "{state:state, host:fullyQualifiedDomainName}" -o table
 ```
+
 If creation fails with `SkuNotAvailable`, pick another region (e.g. `southindia`, `centralus`), or check what's offered: `az postgres flexible-server list-skus --location <region> -o table`.
 
 **Firewall** (allow your laptop; repeat whenever your IP changes):
+
 ```bash
 az postgres flexible-server firewall-rule create -g fundgraph-rg-1 --server-name fundgraphdbexample1 \
     --name my-laptop --start-ip-address $(curl -s https://api.ipify.org) --end-ip-address $(curl -s https://api.ipify.org)
@@ -163,11 +173,13 @@ az postgres flexible-server firewall-rule delete -g fundgraph-rg-1 --server-name
 ```
 
 **Forgotten password:**
+
 ```bash
 az postgres flexible-server update -g fundgraph-rg-1 -n fundgraphdbexample1 --admin-password '<new password>'
 ```
 
 ### 3.4 Azure OpenAI
+
 ```bash
 az cognitiveservices account create -g fundgraph-rg-1 -n graph-rag-001-resource \
     --location northcentralus --kind OpenAI --sku S0 --custom-domain graph-rag-001-resource
@@ -189,9 +201,11 @@ az cognitiveservices account deployment list -g fundgraph-rg-1 -n graph-rag-001-
 az cognitiveservices account show -g fundgraph-rg-1 -n graph-rag-001-resource --query properties.endpoint -o tsv
 az cognitiveservices account keys list -g fundgraph-rg-1 -n graph-rag-001-resource --query key1 -o tsv
 ```
+
 Model names, versions and regions change over time. If a deployment command fails, see what is available: `az cognitiveservices account list-models -g fundgraph-rg-1 -n graph-rag-001-resource -o table`.
 
 ### 3.5 Azure AI Content Safety
+
 ```bash
 az cognitiveservices account create -g fundgraph-rg-1 -n fundgraphprojexample \
     --location eastus --kind ContentSafety --sku S0 --custom-domain fundgraphprojexample
@@ -201,6 +215,7 @@ az cognitiveservices account keys list -g fundgraph-rg-1 -n fundgraphprojexample
 ```
 
 ### 3.6 Application Insights (optional)
+
 ```bash
 az extension add --name application-insights      # once
 az monitor app-insights component create -g fundgraph-rg-1 --app fundgraph-insights \
@@ -209,6 +224,7 @@ az monitor app-insights component show -g fundgraph-rg-1 --app fundgraph-insight
 ```
 
 ### 3.7 List everything you created
+
 ```bash
 az resource list -g fundgraph-rg-1 -o table
 ```
@@ -221,24 +237,26 @@ az resource list -g fundgraph-rg-1 -o table
 cp .env.example .env        # first time only, then open .env in your editor
 ```
 
-| Variable | Where the value comes from |
-|---|---|
-| `DATA_DB_URL` | `postgresql://<admin>:<password>@<server>.postgres.database.azure.com:5432/mf_data?sslmode=require` |
-| `AGENT_DB_URL` | The same, ending `/agent_meta?sslmode=require` |
-| `AZURE_OPENAI_ENDPOINT` | Section 3.4 (the resource URL) |
-| `AZURE_OPENAI_API_KEY` | Section 3.4 |
-| `CHAT_DEPLOYMENT` | `gpt-5.1` |
-| `EMBED_DEPLOYMENT` | `text-embedding-3-small` |
-| `CONTENT_SAFETY_ENDPOINT`, `CONTENT_SAFETY_KEY` | Section 3.5 |
-| `APPLICATIONINSIGHTS_CONNECTION_STRING` | Section 3.6 (leave empty to switch tracing off) |
-| `LANGSMITH_*` | Optional; leave empty |
+| Variable                                            | Where the value comes from                                                                            |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `DATA_DB_URL`                                     | `postgresql://<admin>:<password>@<server>.postgres.database.azure.com:5432/mf_data?sslmode=require` |
+| `AGENT_DB_URL`                                    | The same, ending `/agent_meta?sslmode=require`                                                      |
+| `AZURE_OPENAI_ENDPOINT`                           | Section 3.4 (the resource URL)                                                                        |
+| `AZURE_OPENAI_API_KEY`                            | Section 3.4                                                                                           |
+| `CHAT_DEPLOYMENT`                                 | `gpt-5.1`                                                                                           |
+| `EMBED_DEPLOYMENT`                                | `text-embedding-3-small`                                                                            |
+| `CONTENT_SAFETY_ENDPOINT`, `CONTENT_SAFETY_KEY` | Section 3.5                                                                                           |
+| `APPLICATIONINSIGHTS_CONNECTION_STRING`           | Section 3.6 (leave empty to switch tracing off)                                                       |
+| `LANGSMITH_*`                                     | Optional; leave empty                                                                                 |
 
 **If the Postgres password has special characters** (`@ : / ? # % &`), encode it, then paste the result into both URLs:
+
 ```bash
 uv run python -c "from urllib.parse import quote; print(quote('<password>', safe=''))"
 ```
 
 **Check the services before going further:**
+
 ```bash
 uv run pytest tests/test_azure_openai.py tests/test_content_safety.py -v
 ```
@@ -264,17 +282,19 @@ uv run python -m dataplane.generator.run
 
 **Expected output:**
 
-| Step | Expected |
-|---|---|
-| 5.1 | `database mf_data: created` (or `exists`), then `agent_meta: pgvector and AGE ready` |
-| 5.2 | `Schema applied: all 20 tables created in mf_data.` |
-| 5.3 | One line per table, ending `Done: 1,132,667 rows across 20 tables` |
+| Step | Expected                                                                                   |
+| ---- | ------------------------------------------------------------------------------------------ |
+| 5.1  | `database mf_data: created` (or `exists`), then `agent_meta: pgvector and AGE ready` |
+| 5.2  | `Schema applied: all 20 tables created in mf_data.`                                      |
+| 5.3  | One line per table, ending `Done: 1,132,667 rows across 20 tables`                       |
 
 **More or less data:** set `scale` in `config/generator.yaml`, then re-run 5.3 and everything after it:
+
 - `0.2` (the default): 40,000 investors, about 0.7 million transactions.
 - `1.0`: 200,000 investors, about 4.6 million transactions. It takes much longer to load.
 
 **Check the database:**
+
 ```bash
 uv run pytest tests/test_stage0_setup.py tests/test_stage1_schema.py tests/test_stage2_data.py -v
 ```
@@ -309,13 +329,14 @@ uv run python -m metadata.publish
 
 **Expected:**
 
-| Step | Expected |
-|---|---|
-| 6.1 | `19 declared, 3 undeclared links proposed`, then one `drafted …` line per table |
-| 6.2 | The 3 hidden links are listed: `credit_rating_history.sec_cd → securities.security_code`, `scheme_aum_monthly.scheme_id → schemes.scheme_id` and `transactions.arn_code → distributors.arn_no` |
-| 6.3 | `Graph 'schema_graph': 20 table nodes, 22 join edges.` |
+| Step | Expected                                                                                                                                                                                                |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 6.1  | `19 declared, 3 undeclared links proposed`, then one `drafted …` line per table                                                                                                                    |
+| 6.2  | The 3 hidden links are listed: `credit_rating_history.sec_cd → securities.security_code`, `scheme_aum_monthly.scheme_id → schemes.scheme_id` and `transactions.arn_code → distributors.arn_no` |
+| 6.3  | `Graph 'schema_graph': 20 table nodes, 22 join edges.`                                                                                                                                                |
 
 **Check the metadata:**
+
 ```bash
 uv run pytest tests/test_stage5_metadata.py -v
 ```
@@ -340,15 +361,15 @@ uv run pytest -v -s                              # also show print() output
 
 **The test files, in stage order:**
 
-| File | Checks | Needs |
-|---|---|---|
-| `tests/test_azure_openai.py` | Chat and embedding deployments answer | `.env` (OpenAI) |
-| `tests/test_content_safety.py` | Prompt Shields lets a normal question through, and blocks an instruction-override attack | `.env` (Content Safety) |
-| `tests/test_stage0_setup.py` | Database reachable; vector and AGE installed, AGE preloaded | 5.1 |
-| `tests/test_stage1_schema.py` | The 20 tables exist; `transactions` has 60 monthly partitions; the hidden links really have no foreign key, and the declared ones do | 5.2 |
-| `tests/test_stage2_data.py` | Every table has rows; the data is consistent (units × NAV = amount, no negative holdings, weights add up to 100%…); the six planted patterns are present | 5.3 |
-| `tests/test_stage5_metadata.py` | Notes, links, embeddings and graph are published correctly | 6 |
-| `tests/test_stage6_agent.py` | The SQL checks refuse unsafe SQL and allow safe SQL; the demo questions answer correctly (including a follow-up); a prompt attack and a delete request are blocked | 6 |
+| File                              | Checks                                                                                                                                                             | Needs                     |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
+| `tests/test_azure_openai.py`    | Chat and embedding deployments answer                                                                                                                              | `.env` (OpenAI)         |
+| `tests/test_content_safety.py`  | Prompt Shields lets a normal question through, and blocks an instruction-override attack                                                                           | `.env` (Content Safety) |
+| `tests/test_stage0_setup.py`    | Database reachable; vector and AGE installed, AGE preloaded                                                                                                        | 5.1                       |
+| `tests/test_stage1_schema.py`   | The 20 tables exist; `transactions` has 60 monthly partitions; the hidden links really have no foreign key, and the declared ones do                             | 5.2                       |
+| `tests/test_stage2_data.py`     | Every table has rows; the data is consistent (units × NAV = amount, no negative holdings, weights add up to 100%…); the six planted patterns are present         | 5.3                       |
+| `tests/test_stage5_metadata.py` | Notes, links, embeddings and graph are published correctly                                                                                                         | 6                         |
+| `tests/test_stage6_agent.py`    | The SQL checks refuse unsafe SQL and allow safe SQL; the demo questions answer correctly (including a follow-up); a prompt attack and a delete request are blocked | 6                         |
 
 **Evaluations:** the questions and answer keys are in `evals/` (`questions/questions.yaml`, `answer_key/`). The runner that scores them, `evals/run_eval.py`, has not been written yet, so there is no command for it today.
 
@@ -370,11 +391,14 @@ uv run ruff format --check .         # see which files would be reformatted (not
 ```bash
 uv run uvicorn api.main:app --port 8000
 ```
+
 Then open **http://localhost:8000**:
+
 - **http://localhost:8000/graph**: the full-screen schema graph
 - **http://localhost:8000/docs**: try the API by hand
 
 **Variations:**
+
 ```bash
 uv run uvicorn api.main:app --port 8000 --reload     # restart automatically when Python files change
 uv run uvicorn api.main:app --port 8080              # another port
@@ -383,6 +407,7 @@ open http://localhost:8000                           # open the page from the te
 ```
 
 **Stop it:** press `Ctrl+C` in its terminal. If it's running in the background, or the port is stuck:
+
 ```bash
 lsof -i :8000                    # what is using port 8000
 kill <PID>                       # stop it, using the PID from the line above
@@ -391,19 +416,20 @@ pkill -f "uvicorn api.main:app"  # or stop every copy of the app
 
 **When a restart is needed:**
 
-| You changed | Restart needed? |
-|---|---|
-| `ui/index.html` or `ui/graph.html` | No. Refresh the browser. |
-| Python code | Yes, unless you started with `--reload` |
-| `config/*.yaml` | Yes. Config is read once per run (this includes `--reload`, which only watches Python files). |
-| `.env` | Yes |
-| The data (Section 5), or the metadata (Section 6) | Yes. The row counts and table notes are read once per run. |
+| You changed                                       | Restart needed?                                                                                 |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `ui/index.html` or `ui/graph.html`            | No. Refresh the browser.                                                                        |
+| Python code                                       | Yes, unless you started with `--reload`                                                       |
+| `config/*.yaml`                                 | Yes. Config is read once per run (this includes `--reload`, which only watches Python files). |
+| `.env`                                          | Yes                                                                                             |
+| The data (Section 5), or the metadata (Section 6) | Yes. The row counts and table notes are read once per run.                                      |
 
 ---
 
 ## 10. Use the API from the terminal
 
 With the app running (Section 9):
+
 ```bash
 # Is it up?
 curl http://localhost:8000/health
@@ -440,18 +466,20 @@ Do Sections 1 to 9 first, and check the app works on your laptop. Full explanati
 ### 11.1 Choose a way to set up the web app
 
 **Option A, one script:** it creates the plan and web app, copies `.env` into the app settings, opens the Postgres firewall for the app, and switches on Entra ID sign-in.
+
 ```bash
 az login
 RESOURCE_GROUP=fundgraph-rg-1 APP_NAME=fundgraph-app PG_SERVER=fundgraphdbexample1 LOCATION=centralindia \
     bash infra/azure/create-app-service.sh
 ```
-| Variable | Meaning |
-|---|---|
-| `RESOURCE_GROUP` | Required. The resource group to use. |
-| `APP_NAME` | Required. The web app's name. |
-| `PG_SERVER` | Required. The Postgres server name. |
-| `LOCATION` | Optional. Default `eastus`; use your Postgres region. |
-| `PLAN_SKU` | Optional. Default `B1`. |
+
+| Variable              | Meaning                                                    |
+| --------------------- | ---------------------------------------------------------- |
+| `RESOURCE_GROUP`    | Required. The resource group to use.                       |
+| `APP_NAME`          | Required. The web app's name.                              |
+| `PG_SERVER`         | Required. The Postgres server name.                        |
+| `LOCATION`          | Optional. Default `eastus`; use your Postgres region.    |
+| `PLAN_SKU`          | Optional. Default `B1`.                                  |
 | `PG_RESOURCE_GROUP` | Optional. Use it if Postgres is in another resource group. |
 
 Then go to 11.3.
@@ -459,6 +487,7 @@ Then go to 11.3.
 **Option B, the portal:** follow `docs/azure/app-service.md` Part B, then `docs/azure/entra-id.md` Part A. Then run the commands in 11.2 for anything you didn't set in the portal.
 
 ### 11.2 Setting up the web app by hand, command by command
+
 ```bash
 # Plan and web app
 az appservice plan create -g fundgraph-rg-1 -n fundgraph-plan --is-linux --sku B1 --location centralindia
@@ -502,29 +531,36 @@ az webapp auth show -g fundgraph-rg-1 -n fundgraph-app \
 ```
 
 ### 11.3 Deploy the code
+
 ```bash
 az login
 RESOURCE_GROUP=fundgraph-rg-1 APP_NAME=fundgraph-app bash infra/azure/deploy-app.sh
 ```
+
 The script:
+
 1. Writes `requirements.txt` from `uv.lock`.
 2. Zips the code, leaving out `.env`, `.venv`, caches, tests, evals, infra and `.md` files.
 3. Uploads the zip. App Service installs the packages (3 to 5 minutes the first time) and runs `startup.sh`.
 4. Waits for `/health`.
 
 To write `requirements.txt` yourself, without deploying:
+
 ```bash
 uv export --no-dev --no-hashes --no-emit-project --format requirements-txt -o requirements.txt
 ```
 
 **If it ends with `504 GatewayTimeout`,** the deploy has usually still worked. Check:
+
 ```bash
 az webapp log deployment list -g fundgraph-rg-1 -n fundgraph-app \
     --query "[0].{status:status, complete:complete, active:active, end:end_time}" -o table
 ```
+
 `status` 4 with `active` True means it succeeded; 3 means it failed.
 
 ### 11.4 Check the live site
+
 ```bash
 # The address
 az webapp show -g fundgraph-rg-1 -n fundgraph-app --query defaultHostName -o tsv
@@ -535,7 +571,9 @@ curl https://$(az webapp show -g fundgraph-rg-1 -n fundgraph-app --query default
 # Open it in the browser (you will be asked to sign in)
 open https://$(az webapp show -g fundgraph-rg-1 -n fundgraph-app --query defaultHostName -o tsv)
 ```
+
 After signing in, check three things:
+
 - your name appears at the top right,
 - **Records per table** shows the row total,
 - a question gets an answer.
@@ -573,6 +611,7 @@ az webapp ssh -g fundgraph-rg-1 -n fundgraph-app
 ```
 
 **Check monitoring data (Application Insights):**
+
 ```bash
 az extension add --name application-insights      # once
 
@@ -590,6 +629,7 @@ az monitor app-insights query --apps $APPID --offset 24h --analytics-query "requ
 az monitor app-insights query --apps $APPID --offset 24h \
     --analytics-query "dependencies | summarize calls=count(), avg_ms=avg(duration) by type, target | order by calls desc"
 ```
+
 In the portal: **fundgraph-insights → Investigate → Application map** (set **Last 24 hours**, then **Refresh**).
 
 Keep the app at **one instance**, because conversation history is held in memory. Don't scale out.
@@ -600,50 +640,50 @@ Keep the app at **one instance**, because conversation history is held in memory
 
 Find your change in the left column, then run the steps on the right, in order.
 
-| What changed | Re-run |
-|---|---|
-| **Table definitions** (`dataplane/schema/*.sql`) | 5.2 → 5.3 → 6.1 → 6.2 → 6.3 → restart the app |
-| **Generated data, or `scale`/`seed`** in `config/generator.yaml` | 5.3 → 6.1 → 6.2 → 6.3 → restart the app |
-| **Table notes need redrafting** | `metadata.build --redraft` → 6.2 → 6.3 → restart the app |
-| **A wrong link** | `metadata.review --reject-link <id>` → 6.3 → restart the app |
-| **`config/metrics.yaml` or `config/agent.yaml`** | Restart the app (locally); redeploy (Azure) |
-| **`config/models.yaml`** (a different model deployment) | Restart the app. If the *embedding* model changed: 6.3 first, because all vectors must come from the same model. |
-| **Python code** | Restart the app (or use `--reload`); for Azure, 11.3 |
-| **The UI** (`ui/*.html`) | Refresh the browser locally; for Azure, 11.3 |
-| **A new library** | `uv add <pkg>` → restart; for Azure, 11.3 (it regenerates `requirements.txt`) |
-| **`.env`** | Restart the app. On Azure, change the same value in the web app's app settings. |
-| **Your laptop's IP address** (you get connection timeouts) | Add a firewall rule for the new IP (Section 3.3) |
-| **The Postgres password** | Update both URLs in `.env` (encode special characters) and in the web app's app settings |
-| **An Azure OpenAI or Content Safety key was regenerated** | Update `.env` and the app settings |
-| **The Entra ID client secret is about to expire** | `docs/azure/entra-id.md` Part D |
-| **The web app's outbound IPs changed** (e.g. after changing plan) | Run the firewall loop in 11.2 again |
-| **Everything, from scratch** | Section 17 |
+| What changed                                                                 | Re-run                                                                                                             |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| **Table definitions** (`dataplane/schema/*.sql`)                     | 5.2 → 5.3 → 6.1 → 6.2 → 6.3 → restart the app                                                                 |
+| **Generated data, or `scale`/`seed`** in `config/generator.yaml` | 5.3 → 6.1 → 6.2 → 6.3 → restart the app                                                                        |
+| **Table notes need redrafting**                                        | `metadata.build --redraft` → 6.2 → 6.3 → restart the app                                                      |
+| **A wrong link**                                                       | `metadata.review --reject-link <id>` → 6.3 → restart the app                                                   |
+| **`config/metrics.yaml` or `config/agent.yaml`**                   | Restart the app (locally); redeploy (Azure)                                                                        |
+| **`config/models.yaml`** (a different model deployment)              | Restart the app. If the *embedding* model changed: 6.3 first, because all vectors must come from the same model. |
+| **Python code**                                                        | Restart the app (or use `--reload`); for Azure, 11.3                                                             |
+| **The UI** (`ui/*.html`)                                             | Refresh the browser locally; for Azure, 11.3                                                                       |
+| **A new library**                                                      | `uv add <pkg>` → restart; for Azure, 11.3 (it regenerates `requirements.txt`)                                 |
+| **`.env`**                                                           | Restart the app. On Azure, change the same value in the web app's app settings.                                    |
+| **Your laptop's IP address** (you get connection timeouts)             | Add a firewall rule for the new IP (Section 3.3)                                                                   |
+| **The Postgres password**                                              | Update both URLs in `.env` (encode special characters) and in the web app's app settings                         |
+| **An Azure OpenAI or Content Safety key was regenerated**              | Update `.env` and the app settings                                                                               |
+| **The Entra ID client secret is about to expire**                      | `docs/azure/entra-id.md` Part D                                                                                  |
+| **The web app's outbound IPs changed** (e.g. after changing plan)      | Run the firewall loop in 11.2 again                                                                                |
+| **Everything, from scratch**                                           | Section 17                                                                                                         |
 
 ---
 
 ## 14. Fixing common problems
 
-| Problem | Command or fix |
-|---|---|
-| `failed to resolve host ...postgres.database.azure.com` | The server name in `.env` is wrong. List your servers: `az postgres flexible-server list --query "[].fullyQualifiedDomainName" -o tsv` |
-| `connection timeout` to Postgres | Firewall. Your IP: `curl -s https://api.ipify.org`. Rules: `az postgres flexible-server firewall-rule list -g fundgraph-rg-1 --server-name fundgraphdbexample1 -o table` |
-| `password authentication failed` | Wrong login or password, or special characters not encoded (Section 4). Admin login: `az postgres flexible-server show -g fundgraph-rg-1 -n fundgraphdbexample1 --query administratorLogin -o tsv` |
-| `pg_setup.py` says an extension is not allowed or not preloaded | Section 3.3 parameters, then `az postgres flexible-server restart -g fundgraph-rg-1 -n fundgraphdbexample1` |
-| Server is stopped | `az postgres flexible-server start -g fundgraph-rg-1 -n fundgraphdbexample1` |
-| OpenAI `404` on embeddings while chat works | `AZURE_OPENAI_ENDPOINT` is an AI Foundry project URL. Use `https://<resource>.openai.azure.com/` |
-| OpenAI `404` on everything, or `DeploymentNotFound` | Deployment names don't match `config/models.yaml`: `az cognitiveservices account deployment list -g fundgraph-rg-1 -n graph-rag-001-resource -o table` |
-| OpenAI `401` | Wrong key: `az cognitiveservices account keys list -g fundgraph-rg-1 -n graph-rag-001-resource` |
-| OpenAI `429` (too many requests) | The client already retries up to 6 times. If it keeps happening, raise the deployment's capacity in the portal. |
-| `Address already in use` when starting the app | `lsof -i :8000`, then `kill <PID>`, or use another `--port` |
-| `ModuleNotFoundError` locally | `uv sync`, and use `uv run` |
-| A question is refused or returns 0 rows | Look at the GraphRAG trace on the page: which tables were picked, and the SQL. A business term with no approved definition can be added to `config/metrics.yaml`. |
-| Azure site shows `Application Error` | `az webapp log tail -g fundgraph-rg-1 -n fundgraph-app`. It's often a missing app setting (`KeyError`). |
-| Azure: `ModuleNotFoundError` | `SCM_DO_BUILD_DURING_DEPLOYMENT` must be `true`, then 11.3 again |
-| Azure: every question returns `401` | Sign-in is off, or not set to "Require authentication" (`docs/azure/entra-id.md`) |
-| Azure: health check failing | `/health` must be excluded from sign-in: the `az webapp auth update ... --excluded-paths` command in 11.2 |
-| Azure: questions time out | The app's outbound IPs aren't in the Postgres firewall: the loop in 11.2 |
-| Application Map says "No data available" | Wrong resource: open the one whose connection string is in `.env` (the commands in Section 12 list them). Then set **Last 24 hours** and **Refresh**. |
-| No PostgreSQL node in Application Map | The app was started before tracing was added: `uv sync` and restart; on Azure, 11.3 again |
+| Problem                                                           | Command or fix                                                                                                                                                                                       |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `failed to resolve host ...postgres.database.azure.com`         | The server name in `.env` is wrong. List your servers: `az postgres flexible-server list --query "[].fullyQualifiedDomainName" -o tsv`                                                           |
+| `connection timeout` to Postgres                                | Firewall. Your IP: `curl -s https://api.ipify.org`. Rules: `az postgres flexible-server firewall-rule list -g fundgraph-rg-1 --server-name fundgraphdbexample1 -o table`                         |
+| `password authentication failed`                                | Wrong login or password, or special characters not encoded (Section 4). Admin login: `az postgres flexible-server show -g fundgraph-rg-1 -n fundgraphdbexample1 --query administratorLogin -o tsv` |
+| `pg_setup.py` says an extension is not allowed or not preloaded | Section 3.3 parameters, then `az postgres flexible-server restart -g fundgraph-rg-1 -n fundgraphdbexample1`                                                                                        |
+| Server is stopped                                                 | `az postgres flexible-server start -g fundgraph-rg-1 -n fundgraphdbexample1`                                                                                                                       |
+| OpenAI `404` on embeddings while chat works                     | `AZURE_OPENAI_ENDPOINT` is an AI Foundry project URL. Use `https://<resource>.openai.azure.com/`                                                                                                 |
+| OpenAI `404` on everything, or `DeploymentNotFound`           | Deployment names don't match `config/models.yaml`: `az cognitiveservices account deployment list -g fundgraph-rg-1 -n graph-rag-001-resource -o table`                                           |
+| OpenAI `401`                                                    | Wrong key: `az cognitiveservices account keys list -g fundgraph-rg-1 -n graph-rag-001-resource`                                                                                                    |
+| OpenAI `429` (too many requests)                                | The client already retries up to 6 times. If it keeps happening, raise the deployment's capacity in the portal.                                                                                      |
+| `Address already in use` when starting the app                  | `lsof -i :8000`, then `kill <PID>`, or use another `--port`                                                                                                                                    |
+| `ModuleNotFoundError` locally                                   | `uv sync`, and use `uv run`                                                                                                                                                                      |
+| A question is refused or returns 0 rows                           | Look at the GraphRAG trace on the page: which tables were picked, and the SQL. A business term with no approved definition can be added to `config/metrics.yaml`.                                  |
+| Azure site shows `Application Error`                            | `az webapp log tail -g fundgraph-rg-1 -n fundgraph-app`. It's often a missing app setting (`KeyError`).                                                                                          |
+| Azure: `ModuleNotFoundError`                                    | `SCM_DO_BUILD_DURING_DEPLOYMENT` must be `true`, then 11.3 again                                                                                                                                 |
+| Azure: every question returns `401`                             | Sign-in is off, or not set to "Require authentication" (`docs/azure/entra-id.md`)                                                                                                                  |
+| Azure: health check failing                                       | `/health` must be excluded from sign-in: the `az webapp auth update ... --excluded-paths` command in 11.2                                                                                        |
+| Azure: questions time out                                         | The app's outbound IPs aren't in the Postgres firewall: the loop in 11.2                                                                                                                             |
+| Application Map says "No data available"                          | Wrong resource: open the one whose connection string is in `.env` (the commands in Section 12 list them). Then set **Last 24 hours** and **Refresh**.                                  |
+| No PostgreSQL node in Application Map                             | The app was started before tracing was added: `uv sync` and restart; on Azure, 11.3 again                                                                                                          |
 
 ---
 
@@ -677,6 +717,7 @@ git commit -m "Describe the change"
 git log --oneline -10            # recent commits
 git push                         # send to the remote, if one is set up
 ```
+
 Check that `.env` is listed in `.gitignore` before your first commit.
 
 ---

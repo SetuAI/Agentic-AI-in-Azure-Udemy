@@ -1,133 +1,138 @@
 
-# Azure AI Search — the past postmortems
+# Azure App Service — the server on the internet
 
 ## What it does in this project
 
-The log tools answer *"what broke, and why?"*. But an on-call engineer also wants to know: *"has this happened before, and what fixed it last time?"* That answer isn't in the logs. It's in old **postmortems**: the short reports a team writes after each incident.
+On your laptop, the MCP server runs at `http://127.0.0.1:8000/mcp`, and only your own AI app can reach it. **Azure App Service** runs the same code on the internet, at `https://<your-app-name>.azurewebsites.net/mcp`, so any AI app with the API key can connect.
 
-So we put our 8 made-up postmortems (in the `postmortems/` folder) into **Azure AI Search**, and give the AI a tool to search them: `search_postmortems`.
+- It runs **Python straight from a zip file**. No Docker, no container registry.
+- It gives the server a **managed identity**: an Azure identity with **no password anywhere**. The server uses it to search Log Analytics, check text with Prompt Shields, and search the postmortems.
+- It keeps the settings (the API key, the endpoints) as **App settings**, not in a file. So `.env` is never uploaded.
 
 ```
-Once, at setup (your laptop):
-  postmortems/PM-*.md ──► build_index.py ──► Azure AI Search index "postmortems"
-
-Every question:
-  AI app ──► search_postmortems("payments database connection pool timeouts")
-         ──► keyword search ──► semantic ranker puts the best match first
-         ──► Prompt Shields checks the text ──► the top 3 postmortems go back to the AI
+AI app ──HTTPS + "Authorization: Bearer <MCP_API_KEY>"──► App Service (startup.sh → uvicorn → mcp_server/server.py)
+                                                              │  managed identity, read-only roles
+                                                              ├──► Log Analytics      (Log Analytics Reader)
+                                                              ├──► Content Safety     (Cognitive Services User)
+                                                              └──► Azure AI Search    (Search Index Data Reader)
 ```
 
-**No embeddings, no Azure OpenAI.** We use **keyword search plus the semantic ranker**. The semantic ranker reads the question and each postmortem together, and puts the best match first. For 8 short reports, that finds the right one, and the project keeps zero model cost on Azure.
+Do this guide **last**: the server needs everything else to exist first.
 
 > Portal screens change from time to time. If a button has a slightly different name, look for the closest match.
 
 ---
 
-## Step 1 — Create the search service
+## Step 1 — Create the web app
 
-1. In the Azure portal, search for **AI Search** → **Create**.
+1. In the Azure portal, search for **App Services** → **Create** → **Web App**.
 2. **Resource group:** the same one, `rg-incident-logs`.
-3. **Service name:** for example `srch-incident-logs-<your-initials>`. It becomes the web address, so it must be unique.
-4. **Location:** the same region as the workspace.
-5. **Pricing tier:** **Free** is enough for 8 postmortems.
-6. **Review + create** → **Create**.
+3. **Name:** for example `app-incident-desk-<your-initials>`. It becomes the web address, so it must be unique.
+4. **Publish:** **Code**. **Runtime stack:** **Python 3.12**. **Operating System:** **Linux**.
+5. **Region:** the same region as your workspace, for example **Central India**.
+6. **Pricing plan:** **Basic B1**. (Free F1 works for a quick try, but it sleeps after 20 minutes and has a daily CPU limit.)
+7. **Review + create** → **Create**.
 
-## Step 2 — Allow Entra ID sign-in
+## Step 2 — Switch on the managed identity
 
-Our code signs in with Entra ID, not with a key. A new search service accepts only keys, so switch Entra ID on:
+1. Open the web app → **Settings → Identity** → **System assigned** tab.
+2. **Status:** **On** → **Save** → **Yes**.
 
-1. Open the search service → **Settings → Keys**.
-2. **API access control:** choose **Both** (keys and role-based access control) → **Save**.
+This creates an identity with the same name as the web app. It has **no** rights yet.
 
-## Step 3 — Switch on the semantic ranker
+## Step 3 — Give the managed identity its 3 read-only roles
 
-1. **Settings → Semantic ranker**.
-2. Choose **Free**. It allows a limited number of semantic searches each month, which is plenty for this course.
+For each row, open the resource → **Access control (IAM)** → **Add** → **Add role assignment** → pick the role → **Next** → **Assign access to:** **Managed identity** → **Select members** → **App Service** → your web app → **Select** → **Review + assign**.
 
-## Step 4 — Give our two identities their roles
+| Open this resource              | Role                          | Why                                    |
+| ------------------------------- | ----------------------------- | -------------------------------------- |
+| Log Analytics workspace         | **Log Analytics Reader**      | 8 of the 9 tools search the logs       |
+| Content Safety resource         | **Cognitive Services User**   | Prompt Shields checks every log text   |
+| Azure AI Search service         | **Search Index Data Reader**  | `search_postmortems`                   |
 
-Open the search service → **Access control (IAM)** → **Add** → **Add role assignment**, once for each row:
+All 3 roles **only read**. Even if our code had a bug, Azure itself would refuse to change or delete anything. New roles can take up to 10 minutes to start working.
 
-| Role                                    | Assign to                                     | Why                                                                                       |
-| --------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| **Search Service Contributor**    | the app registration `incident-logs-loader` | lets `build_index.py` create the index                                                  |
-| **Search Index Data Contributor** | the app registration `incident-logs-loader` | lets `build_index.py` upload the postmortems, and lets you test the tool on your laptop |
-| **Search Index Data Reader**      | the web app's **managed identity**      | lets the server on Azure **search** the index, and nothing more                     |
+## Step 4 — Add the settings
 
-For the managed identity, choose **Assign access to: Managed identity** → **App Service** → your web app. Do that row after the web app exists, in [app-service.md](app-service.md).
+Open the web app → **Settings → Environment variables** → **App settings** tab → **Add**, once per row → **Apply** → **Confirm**.
 
-New roles can take up to 10 minutes to start working.
+| Name                              | Value                                                                    |
+| --------------------------------- | ------------------------------------------------------------------------ |
+| `LOG_ANALYTICS_WORKSPACE_ID`      | the same value as in your `.env`                                         |
+| `MCP_API_KEY`                     | the same value as in your `.env` (or a new one for Azure)                |
+| `DISPLAY_TIMEZONE`                | `Asia/Kolkata`                                                           |
+| `CONTENT_SAFETY_ENDPOINT`         | the same value as in your `.env`                                         |
+| `AI_SEARCH_ENDPOINT`              | the same value as in your `.env`                                         |
+| `POSTMORTEM_INDEX`                | `postmortems`                                                            |
+| `CACHE_TTL_SECONDS`               | `300`                                                                    |
+| `SCM_DO_BUILD_DURING_DEPLOYMENT`  | `true` (tells App Service to install `requirements.txt` from the zip)    |
 
-## Step 5 — Copy the address into `.env`
+**Do NOT add** `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` or `AZURE_CLIENT_SECRET`. Without them, `DefaultAzureCredential` uses the managed identity. With them, it would sign in as your laptop's app registration instead, which has more rights than the server needs.
 
-Search service → **Overview** → copy the **Url**:
+## Step 5 — Set the startup command
+
+1. **Settings → Configuration** → **General settings** tab.
+2. **Startup Command:** `bash startup.sh`
+3. **Save** → **Continue**.
+
+`startup.sh` runs `python -m uvicorn mcp_server.server:app --host 0.0.0.0 --port $PORT`.
+
+## Step 6 — Make the zip and upload it
+
+The server needs only 2 folders and 2 files. From the project folder:
+
+- Mac / Linux:
+
+  ```
+  zip -r app.zip config mcp_server requirements.txt startup.sh -x "*/__pycache__/*"
+  ```
+
+- Windows (PowerShell):
+
+  ```
+  Compress-Archive -Path config, mcp_server, requirements.txt, startup.sh -DestinationPath app.zip -Force
+  ```
+
+Then upload it (sign in first with `az login`):
 
 ```
-AI_SEARCH_ENDPOINT=https://srch-incident-logs-ab.search.windows.net
-POSTMORTEM_INDEX=postmortems
+az webapp deploy --resource-group rg-incident-logs --name <your-app-name> --src-path app.zip --type zip
 ```
 
-## Step 6 — Build the index
+The upload takes 1 to 3 minutes, because App Service installs the libraries. `app.zip` is in `.gitignore`, so it is never committed.
 
-From the project folder:
+## Step 7 — Check it works
 
-```
-uv run python -m postmortems.build_index
-```
+1. Open **Monitoring → Log stream** on the web app. You should see `Uvicorn running on http://0.0.0.0:8000`.
+2. Without the key, the server must refuse you:
 
-**Expected:**
+   ```
+   curl -i https://<your-app-name>.azurewebsites.net/mcp
+   ```
 
-```
-Read 8 postmortems from postmortems/
-Index 'postmortems' is ready
-Uploaded 8 of 8 postmortems
-```
+   Expected: `HTTP/1.1 401` and `{"error":"Missing or wrong API key"}`.
+3. Open the MCP Inspector (`npx @modelcontextprotocol/inspector`), connect to `https://<your-app-name>.azurewebsites.net/mcp` with the header `Authorization` = `Bearer <your MCP_API_KEY>`, and run `get_error_summary` with `hours` = `48`.
+4. Change the address in your client file (see [clients/README.md](../../clients/README.md)) to the Azure address.
 
-Check it in the portal: search service → **Indexes** → `postmortems`. **Document count** shows **8**. (It can take a minute to update.)
+## Updating the server later
 
-## Step 7 — Test the tool
-
-Start the server, open the MCP Inspector, and run:
-
-- **Tool:** `search_postmortems`
-- **query:** `payments database connection pool timeouts`
-- **service:** `payments`
-
-**Expected:** the first result is **PM-2026-03 · Payments ran out of database connections after a config change**, with the highest `relevance` (the semantic ranker's score, from 0 to 4). Its `fix` says the rollback restored the pool size.
-
-Then ask your AI app: *"Has this payments problem happened before, and what fixed it?"* A good answer names PM-2026-03 from March, says the same kind of change (a smaller connection pool during the auto-debit job) caused it, and that the fix was a rollback, plus the lesson: load-test pool changes with the auto-debit traffic.
-
----
-
-## The postmortems, and which incident each one matches
-
-| Postmortem | About                                                        | Matches planted incident    |
-| ---------- | ------------------------------------------------------------ | --------------------------- |
-| PM-2026-03 | payments ran out of database connections after a pool change | **1. Bad deployment** |
-| PM-2025-11 | OTPs not delivered during a QuickSMS outage                  | **2. SMS outage**     |
-| PM-2026-01 | disbursements rejected: beneficiary account frozen (BNK-417) | **3. req-8f3a21**     |
-| PM-2025-09 | credit bureau timeouts (normal background noise)             | —                          |
-| PM-2026-05 | OTPs blocked by a wrong api-gateway rate limit               | —                          |
-| PM-2025-12 | double debits by the auto-debit job                          | —                          |
-| PM-2026-07 | wrong amount in an SMS template                              | —                          |
-| PM-2026-08 | loan status page slow after the table grew                   | —                          |
-
-The 5 non-matching ones are there on purpose: the search has to pick the **right** one, not just any one.
-
-To add your own postmortem: copy one file, keep the same headings, give it a new `PM-` id, and run `build_index.py` again.
+Make the zip again (step 6) and run the same `az webapp deploy` command. App settings stay as they are.
 
 ---
 
 ## If something goes wrong
 
-| What you see                                        | Cause                                                    | Fix                                                       |
-| --------------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------- |
-| `AI_SEARCH_ENDPOINT is empty`                     | not in `.env` (or in the web app's settings)           | Step 5                                                    |
-| `Forbidden` / `403`                             | Entra ID sign-in isn't allowed, or a role is missing     | Steps 2 and 4, then wait 10 minutes                       |
-| `SemanticQueriesNotAvailable` or a semantic error | the semantic ranker is off                               | Step 3                                                    |
-| `The index 'postmortems' was not found`           | the index wasn't built                                   | Step 6                                                    |
-| `Uploaded 0 of 8`                                 | the app registration can create the index but not upload | the **Search Index Data Contributor** row in Step 4 |
+| What you see                                                   | Cause                                                              | Fix                                                                                     |
+| -------------------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| Log stream: `MCP_API_KEY is empty`                             | the setting is missing                                             | Step 4                                                                                  |
+| Log stream: `\r: command not found`                            | `startup.sh` was saved with Windows (CRLF) line endings            | Save it with **LF** endings, make the zip again, upload again                           |
+| Log stream: `ModuleNotFoundError: No module named 'mcp'`       | the libraries were not installed                                   | Add `SCM_DO_BUILD_DURING_DEPLOYMENT=true` (step 4), then upload again                   |
+| Log stream: `No module named 'config'`                         | the zip has an extra folder level inside it                        | Zip the folders themselves, not their parent folder (step 6)                           |
+| Tools say `AuthorizationFailed` / `Forbidden`                  | a role is missing, or was added less than 10 minutes ago           | Step 3, then wait                                                                       |
+| Every message shows `[hidden: ...]`                            | the managed identity lacks **Cognitive Services User**            | Step 3, Content Safety row                                                              |
+| The tools sign in as the app registration                      | `AZURE_CLIENT_ID` etc. were added to App settings                  | Delete those 3 settings (step 4)                                                        |
+| The first request after a while is slow                        | the app was idle and is starting again                             | On B1, **Configuration → General settings → Always on: On**                             |
 
 ## Cost
 
-The **Free** tier costs nothing and holds up to 50 MB, far more than 8 postmortems. The semantic ranker's **Free** plan has a monthly limit on searches, which is plenty for recording.
+**Basic B1** costs roughly US$13 per month, charged by the hour. **Stop** the web app (Overview → **Stop**) when you are not recording, or delete the resource group when the course is done. A stopped app on a paid plan still costs the plan's price; only deleting the plan stops the charge.

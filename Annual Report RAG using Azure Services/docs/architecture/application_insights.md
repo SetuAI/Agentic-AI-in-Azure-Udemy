@@ -2,7 +2,7 @@ Azure Application Insights: setup for the Annual Report RAG project
 
 ## What Application Insights does in this project
 
-A question to our app takes a few seconds. It passes through 7 pipeline steps, and calls Azure OpenAI and Azure AI Search several times.
+A question to ours app takes a few seconds. It passes through 7 pipeline steps, and calls Azure OpenAI and Azure AI Search several times.
 
 On the laptop, we can watch the terminal. But once the app runs on Azure, **we can't see inside it**. If a question is slow, or fails, we wouldn't know where, or why.
 
