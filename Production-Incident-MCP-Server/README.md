@@ -11,7 +11,6 @@ The AI app you already use does the thinking. Our MCP server gives it 9 tools to
 ![Azure App Service (optional)](<https://img.shields.io/badge/Azure-App%20Service%20(optional)-0078D4?logo=microsoftazure&logoColor=white>)
 ![Prompt Shields](<https://img.shields.io/badge/Azure-Prompt%20Shields-0078D4?logo=microsoftazure&logoColor=white>)
 ![Azure AI Search](<https://img.shields.io/badge/Azure-AI%20Search-0078D4?logo=microsoftazure&logoColor=white>)
-![Grafana](<https://img.shields.io/badge/Azure-Managed%20Grafana-F46800?logo=grafana&logoColor=white>)
 ![Tests](<https://img.shields.io/badge/tests-93%20passing-2EA44F>)
 
 ---
@@ -31,7 +30,7 @@ The AI app you already use does the thinking. Our MCP server gives it 9 tools to
 | 🚀   | [Step-by-step setup](#-step-by-step-setup)                                              | From zero to a working demo                   |
 | 🧪   | [Demo questions](#-demo-questions)                                                      | What to ask, and what should happen           |
 | ⚡   | [Tool-result cache](#-tool-result-cache)                                                | Why repeated searches skip Azure              |
-| 📊   | [Dashboards](#-dashboards)                                                              | The incidents as charts: Workbook and Grafana |
+| 📊   | [Dashboards](#-dashboards)                                                              | The incidents as charts in an Azure Workbook  |
 | 🛡️ | [Safety](#%EF%B8%8F-safety)                                                             | Read-only, and safe from prompt injection     |
 | 📏   | [Evaluation](#-evaluation)                                                              | How we measure that it really works           |
 | 🔧   | [Troubleshooting](#-troubleshooting)                                                    | Common problems and fixes                     |
@@ -92,6 +91,10 @@ The AI chose those tools in that order by itself, from the tool descriptions and
 
 ## 🏗️ Architecture
 
+![Architecture of the Production Incident MCP Server](./mcp_incident_architecture_v2.svg)
+
+The same flow, simplified:
+
 ```mermaid
 graph LR
     subgraph SETUP["Once, at setup (your laptop)"]
@@ -110,12 +113,7 @@ graph LR
     PM[postmortems/<br/>build_index.py] -->|once, at setup| SR
     APP -.->|repeated searches| C[(Tool-result cache<br/>in the server's memory)]
 
-    subgraph SEE["Dashboards"]
-        WB[Azure Monitor Workbook<br/>free, in the portal]
-        GF[Azure Managed Grafana]
-    end
-    LA --> WB
-    LA --> GF
+    LA --> WB[Azure Monitor Workbook<br/>free, in the portal]
 ```
 
 In words:
@@ -129,7 +127,7 @@ In words:
   5. Before the rows leave the server, every log text is sent to **Prompt Shields**. A text that hides instructions for an AI is replaced with `[removed: ...]`. If Prompt Shields can't be reached, every text is replaced with `[hidden: ...]`.
   6. The checked rows are **remembered** for a short time (the [tool-result cache](#-tool-result-cache)), so the same search with the same inputs skips Azure next time.
   7. The rows go back to the AI app, which calls more tools or writes the answer.
-- **Dashboards:** the same logs, as charts. An **Azure Monitor Workbook** (free, in the portal) and an **Azure Managed Grafana** dashboard both read Log Analytics directly.
+- **Dashboard:** the same logs, as charts. An **Azure Monitor Workbook** (free, in the portal) reads Log Analytics directly.
 
 ---
 
@@ -206,11 +204,10 @@ Why 42 and not 48? Azure keeps a log line's own time only if it is at most 2 day
 | **Azure AI Content Safety**          | **Prompt Shields** checks every log text for hidden instructions aimed at the AI                                                                                                          | Log text comes partly from customers. Without it, a typed-in attack could steer the AI.                                                                       |
 | **Azure AI Search**                  | Holds the 8 past postmortems, searched with keywords plus the semantic ranker                                                                                                                   | Answers *"has this happened before, and what fixed it?"*, which the logs can't.                                                                             |
 | **Azure Monitor Workbooks**          | Shows the incidents as charts, inside the Azure portal. Not a separate service: it's part of Azure Monitor, and free                                                                            | The same facts as the AI's answers, at a glance                                                                                                               |
-| **Azure Managed Grafana** (optional) | The same charts as a Grafana dashboard, for an on-call screen                                                                                                                                   | Many on-call teams already use Grafana. Paid by the hour, so delete it after use                                                                              |
 
 **The server needs no Azure OpenAI.** The AI that reads your question is the one you're already using. Only the optional [evaluation](#-evaluation) uses gpt-5.1 on Azure OpenAI.
 
-Portal guides, with every click and which `.env` value to copy: [Log Analytics](docs/azure/log-analytics.md) · [Entra ID](docs/azure/entra-id.md) · [Content Safety](docs/azure/content-safety.md) · [AI Search](docs/azure/ai-search.md) · [App Service](docs/azure/app-service.md) · [Workbook](docs/azure/workbook.md) · [Grafana](docs/azure/grafana.md)
+Portal guides, with every click and which `.env` value to copy: [Log Analytics](docs/azure/log-analytics.md) · [Entra ID](docs/azure/entra-id.md) · [Content Safety](docs/azure/content-safety.md) · [AI Search](docs/azure/ai-search.md) · [App Service](docs/azure/app-service.md) · [Workbook](docs/azure/workbook.md)
 
 ---
 
@@ -261,8 +258,7 @@ Azure-MCP-Incident-Logs/
 │   └── retrieval_eval.py + retrieval_cases.json    Postmortem search hit@1, hit@3, MRR
 │
 ├── dashboards/                     The incidents as charts
-│   ├── incident-workbook.json      Azure Monitor Workbook: paste into the Advanced Editor
-│   └── grafana-dashboard.json      Azure Managed Grafana: import as a dashboard
+│   └── incident-workbook.json      Azure Monitor Workbook: paste into the Advanced Editor
 │
 ├── clients/                        STEP 4: connect your AI app
 │   ├── README.md                   How to use each file below
@@ -288,8 +284,7 @@ Azure-MCP-Incident-Logs/
         ├── content-safety.md
         ├── ai-search.md
         ├── app-service.md
-        ├── workbook.md
-        └── grafana.md
+        └── workbook.md
 ```
 
 ---
@@ -455,15 +450,12 @@ To see it working, call the same tool twice: the server's terminal shows `Cache 
 
 ## 📊 Dashboards
 
-The MCP server answers in chat. The dashboards show the same facts as charts, straight from Log Analytics:
+The MCP server answers in chat. The **Azure Monitor Workbook** shows the same facts as charts, straight from Log Analytics. It's free, and lives in the Azure portal.
 
-|       | Azure Monitor Workbook                | Azure Managed Grafana                 |
-| ----- | ------------------------------------- | ------------------------------------- |
-| File  | `dashboards/incident-workbook.json` | `dashboards/grafana-dashboard.json` |
-| Cost  | Free                                  | Paid by the hour: delete after use    |
-| Guide | [workbook.md](docs/azure/workbook.md)  | [grafana.md](docs/azure/grafana.md)    |
+- File: `dashboards/incident-workbook.json`
+- Guide: [workbook.md](docs/azure/workbook.md)
 
-Both show 6 views: errors per app every 10 minutes, error rate per app (did the rollback fix it?), releases, where failed requests started, the slowest endpoints, and the top 10 error messages. Both run in the browser, so they work on a Mac.
+It shows 6 views: errors per app every 10 minutes, error rate per app (did the rollback fix it?), releases, where failed requests started, the slowest endpoints, and the top 10 error messages. It runs in the browser, so it works on a Mac.
 
 ---
 
@@ -530,7 +522,7 @@ Setup, every number explained, and what to fix when a check fails: [docs/evaluat
 - [X] **Log text goes straight into the AI.** Done: Prompt Shields checks every log text, and fails closed.
 - [X] **No way to measure quality.** Done: the golden dataset, 3 layers of scoring, and separate measurements for Prompt Shields and the search. *Next:* run it in CI before every release, and try the Azure AI Foundry agent evaluators.
 - [X] **Every repeated question searches Azure again.** Done: the tool-result cache. *Next:* a shared cache (Azure Managed Redis) if the server runs on more than one instance.
-- [X] **No charts.** Done: an Azure Monitor Workbook and an Azure Managed Grafana dashboard.
+- [X] **No charts.** Done: an Azure Monitor Workbook.
 - [ ] **Tracing of the server itself.** *Next:* send each tool call to Application Insights, to see which tools the AI uses most and how long each takes.
 
 <sub>All data is synthetic. Sahyadri Bank, its apps, customers and staff are invented for this demo. Never commit : it holds your keys.</sub>
